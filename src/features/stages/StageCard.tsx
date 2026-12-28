@@ -1,3 +1,4 @@
+import { formatRaceDate } from '@/lib/raceDate';
 import { motion } from 'framer-motion';
 import { Calendar, Flag, MapPin, Trash2, Users, ChevronDown } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
@@ -27,11 +28,7 @@ export function StageCard({ stage, drivers, teams, showDelete, onDelete, onShowD
   const teamMap = new Map(teams.map((t) => [t.id, t]));
 
   const podium = getPodium(stage, 3);
-  const formattedDate = new Date(stage.date).toLocaleDateString('ru-RU', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  const formattedDate = formatRaceDate(stage.date, 'short');
 
   return (
     <div className="card-hover bg-ink-card border border-ink-border rounded overflow-hidden flex flex-col">

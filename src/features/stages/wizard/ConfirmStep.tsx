@@ -1,3 +1,4 @@
+import { formatRaceDate } from '@/lib/raceDate';
 import { useMemo } from 'react';
 import { Calendar, Flag, MapPin, Zap } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
@@ -44,11 +45,7 @@ export function ConfirmStep({
   }, [orderedIds, driverMap, teamMap, poleId, fastestLapId, scoring]);
 
   const totalPoints = rows.reduce((s, r) => s + r.points, 0);
-  const formattedDate = new Date(date).toLocaleDateString('ru-RU', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  });
+  const formattedDate = formatRaceDate(date);
 
   return (
     <div className="flex flex-col gap-4">

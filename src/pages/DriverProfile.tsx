@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { formatRaceDate } from '@/lib/raceDate';
+import { useCallback, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronLeft, Trophy, Target, Medal, MapPin } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
@@ -13,7 +14,7 @@ import { readRememberedPublicTab, rememberSeason } from '@/hooks/seasonMemory';
 import { useEntranceOnce } from '@/hooks/useEntranceOnce';
 import { useSupabaseQuery } from '@/hooks/useSupabaseQuery';
 import * as api from '@/lib/api';
-import type { Driver, Season, Stage, Standings, Team } from '@/types';
+import type { Driver, Stage, Standings, Team } from '@/types';
 
 /* Возврат «Назад к чемпионату» возвращает к вкладке, где пользователь был:
    вкладка запоминается при просмотре публичной страницы (см. seasonMemory). */
@@ -43,41 +44,18 @@ export function DriverProfile({ championshipId, driverId }: Props) {
     () => api.championships.getById(championshipId),
     [championshipId],
   );
-  const seasonsFetcher = useCallback(
-    () => api.seasons.list(championshipId),
-    [championshipId],
+  const driverFetcher = useCallback(
+    () => api.drivers.get(championshipId, driverId),
+    [championshipId, driverId],
   );
-
   const champQ = useSupabaseQuery(champFetcher, [{ table: 'championships', filter: `id=eq.${championshipId}` }], [championshipId]);
-  const seasonsQ = useSupabaseQuery<Season[]>(
-    seasonsFetcher,
-    [{ table: 'seasons', filter: `championship_id=eq.${championshipId}` }],
-    [championshipId],
+  const driverQ = useSupabaseQuery<Driver | null>(
+    driverFetcher,
+    [{ table: 'drivers', filter: `id=eq.${driverId}`, includeDeletes: true }],
+    [championshipId, driverId],
   );
-
-  // Найти сезон, в котором есть этот пилот
-  const [foundSeasonId, setFoundSeasonId] = useState<string>('');
-  const seasons = seasonsQ.data ?? [];
-
-  useEffect(() => {
-    if (seasons.length === 0) return;
-    // Попробовать найти пилота в каждом сезоне
-    async function findDriverSeason() {
-      for (const s of seasons) {
-        const drivers = await api.drivers.list(championshipId, s.id);
-        if (drivers.some((d) => d.id === driverId)) {
-          setFoundSeasonId(s.id);
-          return;
-        }
-      }
-      // Если не найден — использовать активный
-      const active = seasons.find((s) => s.isActive) ?? seasons[0];
-      setFoundSeasonId(active?.id ?? '');
-    }
-    if (!foundSeasonId) findDriverSeason();
-  }, [seasons, championshipId, driverId, foundSeasonId]);
-
-  const seasonId = foundSeasonId;
+  const driver = driverQ.data;
+  const seasonId = driver?.seasonId ?? '';
 
   // Просмотренный сезон профиля запоминаем: «Назад к чемпионату» вернёт
   // на тот же сезон, каким его видел пользователь.
@@ -86,37 +64,29 @@ export function DriverProfile({ championshipId, driverId }: Props) {
   }, [championshipId, seasonId]);
 
   const teamsFetcher = useCallback(
-    () => api.teams.list(championshipId, seasonId),
-    [championshipId, seasonId],
-  );
-  const driversFetcher = useCallback(
-    () => api.drivers.list(championshipId, seasonId),
+    () => seasonId ? api.teams.list(championshipId, seasonId) : Promise.resolve([]),
     [championshipId, seasonId],
   );
   const standingsFetcher = useCallback(
-    () => api.standings.get(championshipId, seasonId),
+    () => seasonId ? api.standings.get(championshipId, seasonId) : Promise.resolve(null),
     [championshipId, seasonId],
   );
   const stagesFetcher = useCallback(
-    () => api.stages.list(championshipId, seasonId),
+    () => seasonId ? api.stages.list(championshipId, seasonId) : Promise.resolve([]),
     [championshipId, seasonId],
   );
 
-  const childFilter = `championship_id=eq.${championshipId}`;
-
-  const teamsQ = useSupabaseQuery<Team[]>(teamsFetcher, [{ table: 'teams', filter: childFilter }], [championshipId, seasonId]);
-  const driversQ = useSupabaseQuery<Driver[]>(driversFetcher, [{ table: 'drivers', filter: childFilter }], [championshipId, seasonId]);
-  const standingsQ = useSupabaseQuery<Standings | null>(standingsFetcher, [{ table: 'standings', filter: childFilter }], [championshipId, seasonId]);
-  const stagesQ = useSupabaseQuery<Stage[]>(stagesFetcher, [{ table: 'stages', filter: childFilter }], [championshipId, seasonId]);
+  const scope = { filter: `season_id=eq.${seasonId}`, includeDeletes: true };
+  const teamsQ = useSupabaseQuery<Team[]>(teamsFetcher, seasonId ? [{ table: 'teams', ...scope }] : [], [championshipId, seasonId]);
+  const standingsQ = useSupabaseQuery<Standings | null>(standingsFetcher, seasonId ? [{ table: 'standings', ...scope }] : [], [championshipId, seasonId]);
+  const stagesQ = useSupabaseQuery<Stage[]>(stagesFetcher, seasonId ? [{ table: 'stages', ...scope }] : [], [championshipId, seasonId]);
+  const queries = driver ? [champQ, driverQ, teamsQ, standingsQ, stagesQ] : [champQ, driverQ];
+  const loading = queries.some((query) => query.loading);
 
   const championship = champQ.data;
   const teams = teamsQ.data ?? [];
-  const drivers = driversQ.data ?? [];
-  const standings = standingsQ.data ?? null;
+  const standings = standingsQ.data;
   const stages = stagesQ.data ?? [];
-  const loading = champQ.loading || seasonsQ.loading || driversQ.loading;
-
-  const driver = drivers.find((d) => d.id === driverId);
   const team = driver?.teamId ? teams.find((t) => t.id === driver.teamId) ?? null : null;
 
   if (loading) {
@@ -127,6 +97,14 @@ export function DriverProfile({ championshipId, driverId }: Props) {
         <Skeleton className="h-64" />
       </div>
     );
+  }
+
+  if (queries.some((query) => query.error)) {
+    return <EmptyState title="Не удалось загрузить профиль пилота" action={
+      <Button variant="secondary" onClick={() => void Promise.all(queries.map((q) => q.refresh()))}>
+        Повторить загрузку
+      </Button>
+    } />;
   }
 
   if (!driver) {
@@ -362,10 +340,7 @@ export function DriverProfile({ championshipId, driverId }: Props) {
                 {driverResults.map(({ stage, result }, idx) => {
                   const isWin = result.position === 1;
                   const isPodium = result.position <= 3;
-                  const formattedDate = new Date(stage.date).toLocaleDateString('ru-RU', {
-                    day: '2-digit',
-                    month: 'short',
-                  });
+                  const formattedDate = formatRaceDate(stage.date, 'short');
                   return (
                     <motion.tr
                       key={stage.id}

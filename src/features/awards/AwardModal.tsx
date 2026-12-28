@@ -10,6 +10,7 @@ import type { AwardKind, Driver, SeasonAward, Team } from '@/types';
 interface Props {
   open: boolean;
   onClose: () => void;
+  onSaved: () => Promise<void>;
   championshipId: string;
   seasonId: string;
   award?: SeasonAward | null;
@@ -24,6 +25,7 @@ interface Errors {
 export function AwardModal({
   open,
   onClose,
+  onSaved,
   championshipId,
   seasonId,
   award,
@@ -83,6 +85,7 @@ export function AwardModal({
         });
       }
 
+      await onSaved();
       toast.success(award ? 'Номинация обновлена' : 'Номинация добавлена');
       onClose();
     } catch (e2) {

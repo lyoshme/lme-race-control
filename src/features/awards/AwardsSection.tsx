@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { Trophy, User, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/Avatar';
 import { CountryFlag } from '@/components/ui/CountryFlag';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -34,7 +35,7 @@ export function AwardsSection({ championshipId, seasonId, drivers, teams }: Prop
   );
   const awardsQ = useSupabaseQuery<SeasonAward[]>(
     awardsFetcher,
-    [{ table: 'season_awards', filter: `championship_id=eq.${championshipId}` }],
+    [{ table: 'season_awards', includeDeletes: true, filter: `season_id=eq.${seasonId}` }],
     [championshipId, seasonId],
   );
   const awards = awardsQ.data ?? [];
@@ -46,6 +47,12 @@ export function AwardsSection({ championshipId, seasonId, drivers, teams }: Prop
         <Skeleton className="h-40" />
       </div>
     );
+  }
+
+  if (awardsQ.error) {
+    return <EmptyState title="Не удалось загрузить награды" action={
+      <Button variant="secondary" onClick={() => void awardsQ.refresh()}>Повторить загрузку</Button>
+    } />;
   }
 
   if (awards.length === 0) {

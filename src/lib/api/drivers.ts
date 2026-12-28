@@ -2,6 +2,17 @@ import { supabase } from '@/lib/supabase';
 import type { Driver } from '@/types';
 import { driverToInsert, driverToUpdate, rowToDriver } from './mappers';
 
+export async function get(championshipId: string, driverId: string): Promise<Driver | null> {
+  const { data, error } = await supabase
+    .from('drivers')
+    .select('*')
+    .eq('championship_id', championshipId)
+    .eq('id', driverId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? rowToDriver(data) : null;
+}
+
 export async function list(championshipId: string, seasonId: string): Promise<Driver[]> {
   const { data, error } = await supabase
     .from('drivers')

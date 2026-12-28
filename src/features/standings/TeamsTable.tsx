@@ -17,7 +17,7 @@ export function TeamsTable({ teams, drivers, standings, stages = [] }: Props) {
     let best = Infinity;
     for (const stage of stages) {
       for (const res of stage.results) {
-        if (res.teamId === teamId && res.position < best) {
+        if (res.teamId === teamId && res.countsForTeam !== false && res.position < best) {
           best = res.position;
         }
       }
@@ -31,12 +31,13 @@ export function TeamsTable({ teams, drivers, standings, stages = [] }: Props) {
       // Ростер команды — из актуальной связи driver.team_id.
       // Поле teams.driver_ids (мёртвая денормализация) удалено миграцией 0050.
       const teamDrivers = drivers.filter((d) => d.teamId === t.id);
-      return { team: t, points, drivers: teamDrivers, bestPos: bestTeamFinish(t.id), eligible: standings ? t.id in (standings.teamPoints) : true };
+      const eligible = !standings || standings.selectedTeamIds.includes(t.id) || t.id in standings.teamPoints;
+      return { team: t, points, drivers: teamDrivers, bestPos: bestTeamFinish(t.id), eligible };
     })
     .filter((r) => r.eligible)
     .sort((a, b) => {
       if (b.points !== a.points) return b.points - a.points;
-      return a.bestPos - b.bestPos;
+      return a.bestPos === b.bestPos ? 0 : a.bestPos - b.bestPos;
     });
 
   if (rows.length === 0) {

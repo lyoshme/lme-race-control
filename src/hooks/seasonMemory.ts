@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { Season } from '@/types';
 
 /**
@@ -44,27 +44,25 @@ export function usePersistedSeason(
   championshipId: string,
   seasons: Season[] | null | undefined,
 ): [string, (seasonId: string) => void] {
-  const [seasonId, setSeasonIdState] = useState<string>(() =>
-    read(SEASON_PREFIX + championshipId),
-  );
+  const [selection, setSelection] = useState(() => ({
+    championshipId,
+    id: read(SEASON_PREFIX + championshipId),
+  }));
+  const preferredId = selection.championshipId === championshipId
+    ? selection.id
+    : read(SEASON_PREFIX + championshipId);
 
-  // Сохранённый id может устареть (сезон удалён другим организатором)
-  // или отсутствовать (первый визит) → фолбэк на активный сезон.
-  useEffect(() => {
-    if (!seasons || seasons.length === 0) return;
-    if (seasonId && seasons.some((s) => s.id === seasonId)) return;
-    const active = seasons.find((s) => s.isActive) ?? seasons[0];
-    if (!active) return;
-    setSeasonIdState(active.id);
-  }, [seasons, seasonId]);
+  // The refreshed list can arrive after a successful creation. Keep the
+  // explicit selection while displaying the best available season.
+  const season = seasons?.find((item) => item.id === preferredId)
+    ?? seasons?.find((item) => item.isActive)
+    ?? (seasons && seasons[seasons.length - 1]);
 
-  const setSeasonId = useCallback(
-    (id: string) => {
-      setSeasonIdState(id);
-      rememberSeason(championshipId, id);
-    },
-    [championshipId],
-  );
+  const setSeasonId = useCallback((id: string) => {
+    setSelection({ championshipId, id });
+    rememberSeason(championshipId, id);
+  }, [championshipId]);
+  const seasonId = season?.id ?? '';
 
   return [seasonId, setSeasonId];
 }

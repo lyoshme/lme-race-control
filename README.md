@@ -32,6 +32,8 @@ npm run build
 npm run preview
 ```
 
+Для проверки правил зачёта и жизненного цикла сезонов после установки миграций запусти на отдельной тестовой БД `supabase/checks/competition_consistency.sql` и `supabase/checks/season_scoring.sql`. Оба сценария откатывают тестовые данные.
+
 ## Переменные окружения
 
 Скопируй `.env.example` в `.env` и заполни:

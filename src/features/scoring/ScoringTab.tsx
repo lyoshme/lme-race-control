@@ -8,7 +8,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/toast/ToastContext';
 import { useSupabaseQuery } from '@/hooks/useSupabaseQuery';
 import * as api from '@/lib/api';
-import { SCORING_PRESETS, makeScoringFromPreset } from '@/lib/scoring';
+import { SCORING_PRESETS, makeScoringFromPreset, parseScoringPoints } from '@/lib/scoring';
 import type { ScoringSystem } from '@/types';
 
 interface Props {
@@ -40,17 +40,14 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
   const [bonusPole, setBonusPole] = useState('0');
   const [bonusFastestLap, setBonusFastestLap] = useState('0');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
 
   const disabled = !permissions.canManageScoring;
-
-  useEffect(() => {
-    if (!activeId && systems.length > 0) setActiveId(systems[0].id);
-    if (activeId && !systems.find((s) => s.id === activeId)) {
-      setActiveId(systems[0]?.id ?? null);
-    }
-  }, [systems, activeId]);
-
-  const active = systems.find((s) => s.id === activeId) ?? null;
+  const active = systems.find((s) => s.id === activeId) ?? systems[0] ?? null;
+  const parsedPoints = points.map(parseScoringPoints);
+  const parsedPole = parseScoringPoints(bonusPole);
+  const parsedFastestLap = parseScoringPoints(bonusFastestLap);
+  const pointsError = 'Введите целое число от 0 до 2 147 483 647';
 
   useEffect(() => {
     if (active) {
@@ -58,8 +55,9 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
       setPoints(active.points.map((p) => String(p)));
       setBonusPole(String(active.bonusPole));
       setBonusFastestLap(String(active.bonusFastestLap));
+      setSubmitted(false);
     }
-  }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function addRow() {
     if (disabled) return;
@@ -71,7 +69,7 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
   }
   function setPointAt(idx: number, value: string) {
     if (disabled) return;
-    setPoints((p) => p.map((v, i) => (i === idx ? value.replace(/[^0-9.-]/g, '') : v)));
+    setPoints((p) => p.map((v, i) => (i === idx ? value : v)));
   }
 
   function applyPreset(presetKey: string) {
@@ -97,6 +95,7 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
         bonusFastestLap: 0,
       });
       setActiveId(created.id);
+      await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Не удалось создать систему');
     }
@@ -117,6 +116,7 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
         bonusFastestLap: tmp.bonusFastestLap,
       });
       setActiveId(created.id);
+      await refresh();
       toast.success(`Создана система «${created.name}»`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Не удалось создать систему');
@@ -125,18 +125,26 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
 
   async function save() {
     if (disabled || !active) return;
+    setSubmitted(true);
     if (!name.trim()) {
       toast.error('Введите название системы');
       return;
     }
-    const parsedPoints = points.map((p) => Math.max(0, parseInt(p, 10) || 0));
+    if (!parsedPoints.every((value) => value !== null) || parsedPole === null || parsedFastestLap === null) {
+      toast.error(pointsError);
+      return;
+    }
     try {
       await api.scoring.update(active.id, {
         name: name.trim(),
         points: parsedPoints,
-        bonusPole: Math.max(0, parseInt(bonusPole, 10) || 0),
-        bonusFastestLap: Math.max(0, parseInt(bonusFastestLap, 10) || 0),
+        bonusPole: parsedPole,
+        bonusFastestLap: parsedFastestLap,
       });
+      setPoints(parsedPoints.map(String));
+      setBonusPole(String(parsedPole));
+      setBonusFastestLap(String(parsedFastestLap));
+      await refresh();
       toast.success('Система сохранена');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Не удалось сохранить');
@@ -147,6 +155,7 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
     if (disabled || !active) return;
     try {
       await api.scoring.remove(active.id);
+      await refresh();
       toast.success('Система удалена');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Не удалось удалить');
@@ -271,8 +280,10 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
                   <input
                     value={p}
                     onChange={(e) => setPointAt(idx, e.target.value)}
+                    aria-label={`Очки за ${idx + 1}-е место`}
+                    aria-invalid={submitted && parsedPoints[idx] === null}
                     inputMode="numeric"
-                    className="flex-1 bg-transparent px-2 py-2 text-sm tabular focus:outline-none"
+                    className="flex-1 bg-transparent px-2 py-2 text-sm tabular focus:outline-none aria-[invalid=true]:text-danger"
                     disabled={disabled}
                   />
                   {!disabled && (
@@ -295,6 +306,9 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
                 </button>
               )}
             </div>
+            {submitted && parsedPoints.includes(null) && (
+              <p className="mt-2 text-sm text-danger" role="alert">{pointsError}</p>
+            )}
           </div>
 
           <div>
@@ -303,7 +317,8 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
               <Input
                 label="Поул-позиция"
                 value={bonusPole}
-                onChange={(e) => setBonusPole(e.target.value.replace(/[^0-9]/g, ''))}
+                onChange={(e) => setBonusPole(e.target.value)}
+                error={submitted && parsedPole === null ? pointsError : undefined}
                 inputMode="numeric"
                 className="tabular"
                 disabled={disabled}
@@ -311,7 +326,8 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
               <Input
                 label="Быстрый круг"
                 value={bonusFastestLap}
-                onChange={(e) => setBonusFastestLap(e.target.value.replace(/[^0-9]/g, ''))}
+                onChange={(e) => setBonusFastestLap(e.target.value)}
+                error={submitted && parsedFastestLap === null ? pointsError : undefined}
                 inputMode="numeric"
                 className="tabular"
                 disabled={disabled}

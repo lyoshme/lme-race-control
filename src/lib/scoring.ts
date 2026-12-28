@@ -1,6 +1,13 @@
 import type { ScoringSystem } from '@/types';
 import { uuid } from './id';
 
+export function parseScoringPoints(input: string): number | null {
+  const value = input.trim();
+  if (!/^\d+$/.test(value)) return null;
+  const points = Number(value);
+  return points <= 2_147_483_647 ? points : null;
+}
+
 export interface ScoringPreset {
   key: string;
   label: string;

@@ -7,6 +7,7 @@ import { Input, Select } from '@/components/ui/Input';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/components/toast/ToastContext';
 import * as api from '@/lib/api';
+import { localRaceDate } from '@/lib/raceDate';
 import { uuid } from '@/lib/id';
 import { buildStageResults } from '@/lib/standingsCalc';
 import type {
@@ -94,7 +95,7 @@ function StageWizard({ onClose, championshipId, seasonId, draftKey }: Omit<Props
   const [step, setStep] = useState<Step>(1);
   const [name, setName] = useState('');
   const [track, setTrack] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => localRaceDate());
   const [type, setType] = useState<StageType>('race');
   const [scoringId, setScoringId] = useState('');
 

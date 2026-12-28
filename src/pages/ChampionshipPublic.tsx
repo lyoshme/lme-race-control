@@ -52,15 +52,15 @@ export function ChampionshipPublic({ championshipId, tab }: Props) {
     [{ table: 'championships', filter: champFilter }],
     [championshipId],
   );
-  const { data: seasons } = useSupabaseQuery<Season[]>(
+  const seasonsQ = useSupabaseQuery<Season[]>(
     seasonsFetcher,
-    [{ table: 'seasons', filter: seasonFilter }],
+    [{ table: 'seasons', filter: seasonFilter, includeDeletes: true }],
     [championshipId],
   );
 
   // Выбор сезона переживает переходы (профиль пилота → назад) и перезагрузку:
   // сохраняется только явный выбор пользователя (см. hooks/seasonMemory).
-  const [seasonId, setSeasonId] = usePersistedSeason(championshipId, seasons);
+  const [seasonId, setSeasonId] = usePersistedSeason(championshipId, seasonsQ.data);
 
   const teamsFetcher = useCallback(
     () => seasonId ? api.teams.list(championshipId, seasonId) : Promise.resolve([]),
@@ -81,22 +81,22 @@ export function ChampionshipPublic({ championshipId, tab }: Props) {
 
   const teamsQ = useSupabaseQuery<Team[]>(
     teamsFetcher,
-    [{ table: 'teams', filter: `championship_id=eq.${championshipId}${seasonId ? `,season_id=eq.${seasonId}` : ''}` }],
+    seasonId ? [{ table: 'teams', filter: `season_id=eq.${seasonId}`, includeDeletes: true }] : [],
     [championshipId, seasonId],
   );
   const driversQ = useSupabaseQuery<Driver[]>(
     driversFetcher,
-    [{ table: 'drivers', filter: `championship_id=eq.${championshipId}${seasonId ? `,season_id=eq.${seasonId}` : ''}` }],
+    seasonId ? [{ table: 'drivers', filter: `season_id=eq.${seasonId}`, includeDeletes: true }] : [],
     [championshipId, seasonId],
   );
   const standingsQ = useSupabaseQuery<Standings | null>(
     standingsFetcher,
-    [{ table: 'standings', filter: `championship_id=eq.${championshipId}${seasonId ? `,season_id=eq.${seasonId}` : ''}` }],
+    seasonId ? [{ table: 'standings', filter: `season_id=eq.${seasonId}`, includeDeletes: true }] : [],
     [championshipId, seasonId],
   );
   const stagesQ = useSupabaseQuery<Stage[]>(
     stagesFetcher,
-    [{ table: 'stages', filter: `championship_id=eq.${championshipId}${seasonId ? `,season_id=eq.${seasonId}` : ''}` }],
+    seasonId ? [{ table: 'stages', filter: `season_id=eq.${seasonId}`, includeDeletes: true }] : [],
     [championshipId, seasonId],
   );
 
@@ -167,7 +167,11 @@ export function ChampionshipPublic({ championshipId, tab }: Props) {
       : DISCIPLINE_LABELS[championship.discipline];
 
   const initialized = standings?.initialized;
-  const selectedSeason = seasons?.find((s) => s.id === seasonId) ?? null;
+  const selectedSeason = seasonsQ.data?.find((s) => s.id === seasonId) ?? null;
+  const seasonQueries = [seasonsQ, teamsQ, driversQ, standingsQ, stagesQ];
+  const seasonDataLoading = seasonQueries.some((query) => query.loading);
+  const seasonDataError = seasonQueries.some((query) => query.error);
+
 
   return (
     <>
@@ -193,7 +197,7 @@ export function ChampionshipPublic({ championshipId, tab }: Props) {
                 </Badge>
                 <Badge variant="muted">{discipline}</Badge>
                 {championship.season && <Badge variant="muted">{championship.season}</Badge>}
-                <SeasonSelector championshipId={championshipId} seasonId={seasonId} onChange={setSeasonId} />
+                <SeasonSelector key={championshipId} seasons={seasonsQ.data ?? []} seasonId={seasonId} onChange={setSeasonId} />
               </div>
               <h1 className="text-4xl sm:text-6xl font-bold leading-none tracking-display">
                 {championship.title}
@@ -263,49 +267,61 @@ export function ChampionshipPublic({ championshipId, tab }: Props) {
         />
 
         <div className="py-6">
-          {tab === 'overview' && (
-            <OverviewTab
-              championship={championship}
-              teamsCount={teams.length}
-              driversCount={drivers.length}
-              stagesCount={stages.length}
-            />
+          {seasonDataLoading ? (
+            <Skeleton className="h-48" />
+          ) : seasonDataError ? (
+            <EmptyState title="Не удалось загрузить данные чемпионата" action={
+              <Button variant="secondary" onClick={() => void Promise.all(seasonQueries.map((q) => q.refresh()))}>
+                Повторить загрузку
+              </Button>
+            } />
+          ) : (
+            <>
+              {tab === 'overview' && (
+                <OverviewTab
+                  championship={championship}
+                  teamsCount={teams.length}
+                  driversCount={drivers.length}
+                  stagesCount={stages.length}
+                />
+              )}
+              {tab === 'drivers' && (
+                initialized ? (
+                  <DriversTable drivers={drivers} teams={teams} standings={standings} stages={stages} championshipId={championshipId} />
+                ) : (
+                  <NotInitializedState organizer={organizer} onManage={() => goManage(championshipId, 'standings')} />
+                )
+              )}
+              {tab === 'teams' && (
+                initialized ? (
+                  <TeamsTable teams={teams} drivers={drivers} standings={standings} stages={stages} />
+                ) : (
+                  <NotInitializedState organizer={organizer} onManage={() => goManage(championshipId, 'standings')} />
+                )
+              )}
+              {tab === 'participants' && (
+                <ParticipantsTab teams={teams} drivers={drivers} />
+              )}
+              {tab === 'stages' && (
+                <StagesHistoryTab stages={stages} drivers={drivers} teams={teams} />
+              )}
+              {tab === 'awards' &&
+                (selectedSeason?.hasAwards ? (
+                  <AwardsSection
+                    championshipId={championshipId}
+                    seasonId={seasonId}
+                    drivers={drivers}
+                    teams={teams}
+                  />
+                ) : (
+                  <EmptyState
+                    icon={<Clock size={36} />}
+                    title="Вкладка недоступна"
+                    description="Для выбранного сезона вкладка «Награды» не включена."
+                  />
+                ))}
+            </>
           )}
-          {tab === 'drivers' && (
-            initialized ? (
-              <DriversTable drivers={drivers} teams={teams} standings={standings} stages={stages} championshipId={championshipId} />
-            ) : (
-              <NotInitializedState organizer={organizer} onManage={() => goManage(championshipId, 'standings')} />
-            )
-          )}
-          {tab === 'teams' && (
-            initialized ? (
-              <TeamsTable teams={teams} drivers={drivers} standings={standings} stages={stages} />
-            ) : (
-              <NotInitializedState organizer={organizer} onManage={() => goManage(championshipId, 'standings')} />
-            )
-          )}
-          {tab === 'participants' && (
-            <ParticipantsTab teams={teams} drivers={drivers} />
-          )}
-          {tab === 'stages' && (
-            <StagesHistoryTab stages={stages} drivers={drivers} teams={teams} />
-          )}
-          {tab === 'awards' &&
-            (selectedSeason?.hasAwards ? (
-              <AwardsSection
-                championshipId={championshipId}
-                seasonId={seasonId}
-                drivers={drivers}
-                teams={teams}
-              />
-            ) : (
-              <EmptyState
-                icon={<Clock size={36} />}
-                title="Вкладка недоступна"
-                description="Для выбранного сезона вкладка «Награды» не включена."
-              />
-            ))}
         </div>
       </div>
     </>

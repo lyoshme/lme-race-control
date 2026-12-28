@@ -1,3 +1,4 @@
+import { formatRaceDate } from '@/lib/raceDate';
 import { Calendar, Flag, MapPin, Users, Zap } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Avatar } from '@/components/ui/Avatar';
@@ -23,11 +24,7 @@ export function StageDetailsModal({ open, onClose, stage, drivers, teams }: Prop
   const teamMap = new Map(teams.map((t) => [t.id, t]));
 
   const sorted = [...stage.results].sort((a, b) => a.position - b.position);
-  const formattedDate = new Date(stage.date).toLocaleDateString('ru-RU', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  });
+  const formattedDate = formatRaceDate(stage.date);
 
   return (
     <Modal open={open} onClose={onClose} title={stage.name} size="lg">

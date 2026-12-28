@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, Eye, Lock } from 'lucide-react';
 import { Tabs } from '@/components/ui/Tabs';
 import { Badge } from '@/components/ui/Badge';
@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useRouter } from '@/router';
 import type { ManageTab } from '@/router';
+import { useToast } from '@/components/toast/ToastContext';
 import { useAuth } from '@/hooks/useAuth';
 import { useSupabaseQuery } from '@/hooks/useSupabaseQuery';
 import { usePersistedSeason } from '@/hooks/seasonMemory';
@@ -31,6 +32,9 @@ interface Props {
 export function ChampionshipManage({ championshipId, tab }: Props) {
   const { goHome, goPublic, setManageTab } = useRouter();
   const { session, profile } = useAuth();
+  const toast = useToast();
+  const creatingRef = useRef(false);
+  const [creatingSeason, setCreatingSeason] = useState(false);
 
   const fetcher = useCallback(
     () => api.championships.getById(championshipId),
@@ -48,7 +52,7 @@ export function ChampionshipManage({ championshipId, tab }: Props) {
   );
   const { data: seasons, loading: seasonsLoading, error: seasonsError, refresh: refreshSeasons } = useSupabaseQuery<Season[]>(
     seasonsFetcher,
-    [{ table: 'seasons', filter: `championship_id=eq.${championshipId}` }],
+    [{ table: 'seasons', filter: `championship_id=eq.${championshipId}`, includeDeletes: true }],
     [championshipId],
   );
   // Выбор сезона переживает переходы между вкладками/страницами и перезагрузку
@@ -117,6 +121,26 @@ export function ChampionshipManage({ championshipId, tab }: Props) {
     }
     return base;
   }, [isOwner, isAdmin]);
+
+  async function createSeason(): Promise<boolean> {
+    if ((!isOwner && !isAdmin) || !seasons || creatingRef.current) return false;
+    creatingRef.current = true;
+    setCreatingSeason(true);
+    const name = `Сезон ${seasons.length + 1}`;
+    try {
+      const id = await api.seasons.create(championshipId, name);
+      setSeasonId(id);
+      await refreshSeasons();
+      toast.success(`Сезон «${name}» создан`);
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось создать сезон');
+      return false;
+    } finally {
+      creatingRef.current = false;
+      setCreatingSeason(false);
+    }
+  }
 
   if (loading || editorLoading) {
     return (
@@ -199,10 +223,12 @@ export function ChampionshipManage({ championshipId, tab }: Props) {
 
       <div className="mb-4">
         <SeasonSelector
-          championshipId={championshipId}
+          key={championshipId}
+          seasons={seasons ?? []}
           seasonId={seasonId}
           onChange={setSeasonId}
-          canManage={isOwner || isAdmin}
+          onCreate={(isOwner || isAdmin) && seasons ? createSeason : undefined}
+          creating={creatingSeason}
         />
       </div>
 
@@ -241,8 +267,8 @@ export function ChampionshipManage({ championshipId, tab }: Props) {
 
       <div className="py-6">
         {tab === 'settings' && <SettingsTab key={championshipId} championship={championship} permissions={permissions} />}
-        {seasonTab && seasonsLoading && <Skeleton className="h-48" />}
-        {seasonTab && seasonsError && (
+        {(seasonTab || tab === 'seasons') && seasonsLoading && <Skeleton className="h-48" />}
+        {(seasonTab || tab === 'seasons') && seasonsError && (
           <EmptyState title="Не удалось загрузить сезоны" action={
             <Button variant="secondary" onClick={() => void refreshSeasons()}>Повторить загрузку</Button>
           } />
@@ -255,11 +281,15 @@ export function ChampionshipManage({ championshipId, tab }: Props) {
         {tab === 'standings' && season && <StandingsInitTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} seasonName={season.name} permissions={permissions} />}
         {tab === 'stages' && season && <StagesTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} permissions={permissions} />}
         {tab === 'editors' && (isOwner || isAdmin) && <EditorsTab championshipId={championshipId} />}
-        {tab === 'seasons' && (isOwner || isAdmin) && (
-          <SeasonsTab championshipId={championshipId} currentSeasonId={seasonId} onSeasonChange={setSeasonId} />
+        {tab === 'seasons' && (isOwner || isAdmin) && seasons && (
+          <SeasonsTab
+            key={championshipId} championshipId={championshipId} seasons={seasons}
+            currentSeasonId={seasonId} onSeasonChange={setSeasonId} refresh={refreshSeasons}
+            onCreate={createSeason} creating={creatingSeason}
+          />
         )}
         {tab === 'awards' && season && (isOwner || isAdmin) && (
-          <AwardsTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} permissions={permissions} />
+          <AwardsTab key={seasonKey} season={season} refreshSeasons={refreshSeasons} permissions={permissions} />
         )}
       </div>
     </div>

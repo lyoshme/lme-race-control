@@ -1,58 +1,36 @@
-import { useEffect, useState } from 'react';
-import { Shield, Check, X, AlertTriangle, ArrowRight, UserPlus, LogIn } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { Shield, Check, X, AlertTriangle, UserPlus, LogIn } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { AuthModal } from '@/features/auth/AuthModal';
 import { useAuth } from '@/hooks/useAuth';
+import { useSupabaseQuery } from '@/hooks/useSupabaseQuery';
 import { useRouter } from '@/router';
 import { useToast } from '@/components/toast/ToastContext';
 import * as api from '@/lib/api';
-import type { ChampionshipInvite } from '@/types';
 
 interface Props {
   inviteId: string;
 }
 
 export function InviteAccept({ inviteId }: Props) {
-  const { session } = useAuth();
+  const { session, initializing } = useAuth();
+  const userId = session?.user.id;
   const { goManage, goHome } = useRouter();
   const toast = useToast();
 
-  const [invite, setInvite] = useState<(ChampionshipInvite & { championshipTitle: string }) | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
-
-  // Загрузка деталей инвайта
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        const data = await api.editors.getInvite(inviteId);
-        if (!alive) return;
-        if (!data) {
-          setError('Приглашение не найдено, недействительно или уже было активировано.');
-        } else {
-          setInvite(data);
-        }
-      } catch (e) {
-        console.error(e);
-        if (alive) setError('Не удалось загрузить данные приглашения.');
-      } finally {
-        if (alive) setLoading(false);
-      }
-    })();
-
-    return () => {
-      alive = false;
-    };
-  }, [inviteId]);
+  const fetcher = useCallback(
+    () => userId && !initializing ? api.editors.getInvite(inviteId) : Promise.resolve(null),
+    [inviteId, userId, initializing],
+  );
+  const { data: invite, loading, error, refresh } = useSupabaseQuery(
+    fetcher, [], [inviteId, userId, initializing],
+  );
 
   async function handleAccept() {
-    if (!session) return;
+    if (!session || !invite || busy) return;
     setBusy(true);
     try {
       const champId = await api.editors.acceptInvite(inviteId);
@@ -67,12 +45,23 @@ export function InviteAccept({ inviteId }: Props) {
     }
   }
 
-  if (loading) {
+  if (initializing || (userId && loading)) {
     return (
       <div className="max-w-md mx-auto px-4 py-16 flex flex-col gap-4">
         <Skeleton className="h-10 w-2/3" />
         <Skeleton className="h-40" />
         <Skeleton className="h-12" />
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-16 text-center">
+        <h1 className="text-xl font-bold mb-3">Приглашение к управлению</h1>
+        <p className="text-sm text-text-secondary mb-5">Войдите в LMERC, чтобы увидеть условия приглашения.</p>
+        <Button icon={<LogIn size={18} />} onClick={() => setAuthOpen(true)}>Войти</Button>
+        <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} onSignedIn={() => setAuthOpen(false)} />
       </div>
     );
   }
@@ -84,10 +73,11 @@ export function InviteAccept({ inviteId }: Props) {
           <AlertTriangle size={32} />
         </div>
         <h1 className="text-xl font-bold uppercase tracking-section mb-2">Ошибка приглашения</h1>
-        <p className="text-sm text-text-secondary mb-6">{error || 'Приглашение не существует.'}</p>
-        <Button variant="secondary" onClick={goHome}>
-          На главную
-        </Button>
+        <p className="text-sm text-text-secondary mb-6">{error ? 'Не удалось загрузить приглашение.' : 'Приглашение недействительно или уже использовано.'}</p>
+        <div className="flex justify-center gap-2">
+          {error && <Button onClick={() => void refresh()}>Повторить загрузку</Button>}
+          <Button variant="secondary" onClick={goHome}>На главную</Button>
+        </div>
       </div>
     );
   }
@@ -138,47 +128,21 @@ export function InviteAccept({ inviteId }: Props) {
           ))}
         </div>
 
-        {/* Экшен кнопки */}
-        {session ? (
-          <div className="flex flex-col gap-2">
-            <Button
-              size="lg"
-              onClick={() => void handleAccept()}
-              loading={busy}
-              icon={<UserPlus size={18} />}
-              className="w-full justify-center"
-            >
-              Принять приглашение
-            </Button>
-            <Button variant="ghost" onClick={goHome} disabled={busy} className="w-full justify-center text-xs">
-              Отказаться
-            </Button>
-          </div>
-        ) : (
-          <div className="text-center">
-            <div className="bg-ink-elevated border border-ink-border rounded p-3 text-xs text-text-secondary mb-4">
-              Чтобы принять приглашение, вам нужно войти в свой аккаунт LMERC.
-            </div>
-            <Button
-              size="lg"
-              icon={<LogIn size={18} />}
-              onClick={() => setAuthOpen(true)}
-              className="w-full justify-center"
-            >
-              Войти и принять
-            </Button>
-          </div>
-        )}
+        <div className="flex flex-col gap-2">
+          <Button
+            size="lg"
+            onClick={() => void handleAccept()}
+            loading={busy}
+            icon={<UserPlus size={18} />}
+            className="w-full justify-center"
+          >
+            Принять приглашение
+          </Button>
+          <Button variant="ghost" onClick={goHome} disabled={busy} className="w-full justify-center text-xs">
+            Отказаться
+          </Button>
+        </div>
       </div>
-
-      <AuthModal
-        open={authOpen}
-        onClose={() => setAuthOpen(false)}
-        onSignedIn={() => {
-          setAuthOpen(false);
-          toast.success('Вы успешно вошли! Теперь вы можете принять приглашение.');
-        }}
-      />
     </div>
   );
 }

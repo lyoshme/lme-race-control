@@ -12,26 +12,18 @@ export async function list(championshipId: string): Promise<Season[]> {
   return (data ?? []).map(rowToSeason);
 }
 
-export async function create(championshipId: string, name: string): Promise<Season> {
-  // Одна транзакция в БД (RPC): деактивирует текущий активный сезон
-  // и создаёт новый активный. Раньше это были два независимых запроса —
-  // сбой между ними оставлял чемпионат без активного сезона.
+export async function create(championshipId: string, name: string): Promise<string> {
   const { data: newId, error } = await supabase.rpc('create_season', {
     champ_id: championshipId,
     season_name: name,
   } as never);
-  if (error) throw error;
-  const seasons = await list(championshipId);
-  const created = seasons.find((s) => s.id === (newId as string));
-  if (!created) throw new Error('Сезон создан, но не найден в списке');
-  return created;
+  if (error) throw new Error(error.message);
+  return newId as string;
 }
 
-export async function setActive(id: string, championshipId: string): Promise<void> {
-  // championshipId RPC не нужен (определяется по id сезона) —
-  // оставлен для совместимости существующих вызовов.
+export async function setActive(id: string): Promise<void> {
   const { error } = await supabase.rpc('set_active_season', { season_id: id } as never);
-  if (error) throw error;
+  if (error) throw new Error(error.message);
 }
 
 export async function update(id: string, name: string): Promise<void> {
@@ -39,20 +31,23 @@ export async function update(id: string, name: string): Promise<void> {
     .from('seasons')
     .update({ name } as never)
     .eq('id', id);
-  if (error) throw error;
+  if (error) throw new Error(error.message);
 }
 
-export async function finish(id: string): Promise<void> {
-  const { error } = await supabase
-    .from('seasons')
-    .update({ is_active: false, finished_at: new Date().toISOString() } as never)
-    .eq('id', id);
-  if (error) throw error;
+export async function finish(championshipId: string, seasonId: string): Promise<void> {
+  const { error } = await supabase.rpc('finish_season', {
+    p_champ: championshipId,
+    p_season: seasonId,
+  } as never);
+  if (error) throw new Error(error.message);
 }
 
-export async function remove(id: string): Promise<void> {
-  const { error } = await supabase.from('seasons').delete().eq('id', id);
-  if (error) throw error;
+export async function remove(championshipId: string, seasonId: string): Promise<void> {
+  const { error } = await supabase.rpc('delete_season', {
+    p_champ: championshipId,
+    p_season: seasonId,
+  } as never);
+  if (error) throw new Error(error.message);
 }
 
 export async function setAwardsEnabled(id: string, enabled: boolean): Promise<void> {
@@ -62,5 +57,5 @@ export async function setAwardsEnabled(id: string, enabled: boolean): Promise<vo
     .from('seasons')
     .update({ has_awards: enabled } as never)
     .eq('id', id);
-  if (error) throw error;
+  if (error) throw new Error(error.message);
 }

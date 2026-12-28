@@ -42,22 +42,22 @@ export function StagesTab({ championshipId, seasonId, permissions }: Props) {
   );
   const stagesQ = useSupabaseQuery<Stage[]>(
     stagesFetcher,
-    [{ table: 'stages', filter: childFilter }],
+    [{ table: 'stages', includeDeletes: true, filter: childFilter }],
     [championshipId, seasonId],
   );
   const driversQ = useSupabaseQuery<Driver[]>(
     driversFetcher,
-    [{ table: 'drivers', filter: childFilter }],
+    [{ table: 'drivers', includeDeletes: true, filter: childFilter }],
     [championshipId, seasonId],
   );
   const teamsQ = useSupabaseQuery<Team[]>(
     teamsFetcher,
-    [{ table: 'teams', filter: childFilter }],
+    [{ table: 'teams', includeDeletes: true, filter: childFilter }],
     [championshipId, seasonId],
   );
   const standingsQ = useSupabaseQuery<Standings | null>(
     standingsFetcher,
-    [{ table: 'standings', filter: childFilter }],
+    [{ table: 'standings', includeDeletes: true, filter: childFilter }],
     [championshipId, seasonId],
   );
   const stages = stagesQ.data ?? [];

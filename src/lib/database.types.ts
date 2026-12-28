@@ -115,6 +115,7 @@ export interface StageRow {
   results: Array<{
     driverId: string;
     teamId: string | null;
+    countsForTeam?: boolean;
     position: number;
     points: number;
     pole?: boolean;

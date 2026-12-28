@@ -15,19 +15,16 @@ import { AWARD_KIND_LABELS } from '@/types';
 import { AwardModal } from './AwardModal';
 
 interface Props {
-  championshipId: string;
-  seasonId: string;
+  season: Season;
+  refreshSeasons: () => Promise<void>;
   permissions: EditorPermissions;
 }
 
-export function AwardsTab({ championshipId, seasonId, permissions }: Props) {
+export function AwardsTab({ season, refreshSeasons, permissions }: Props) {
+  const { id: seasonId, championshipId, hasAwards } = season;
   const toast = useToast();
   const canWrite = permissions.canManageSettings;
 
-  const seasonsFetcher = useCallback(
-    () => api.seasons.list(championshipId),
-    [championshipId],
-  );
   const awardsFetcher = useCallback(
     () =>
       seasonId
@@ -52,14 +49,9 @@ export function AwardsTab({ championshipId, seasonId, permissions }: Props) {
 
   const champFilter = `championship_id=eq.${championshipId}`;
 
-  const seasonsQ = useSupabaseQuery<Season[]>(
-    seasonsFetcher,
-    [{ table: 'seasons', filter: champFilter }],
-    [championshipId],
-  );
   const awardsQ = useSupabaseQuery<SeasonAward[]>(
     awardsFetcher,
-    [{ table: 'season_awards', filter: champFilter }],
+    [{ table: 'season_awards', filter: `season_id=eq.${seasonId}`, includeDeletes: true }],
     [championshipId, seasonId],
   );
   const teamsQ = useSupabaseQuery<Team[]>(
@@ -73,12 +65,10 @@ export function AwardsTab({ championshipId, seasonId, permissions }: Props) {
     [championshipId, seasonId],
   );
 
-  const season = (seasonsQ.data ?? []).find((s) => s.id === seasonId) ?? null;
-  const hasAwards = season?.hasAwards ?? false;
   const awards = awardsQ.data ?? [];
   const teams = teamsQ.data ?? [];
   const drivers = driversQ.data ?? [];
-  const loading = seasonsQ.loading || awardsQ.loading || teamsQ.loading || driversQ.loading;
+  const loading = awardsQ.loading || teamsQ.loading || driversQ.loading;
 
   const [toggling, setToggling] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -91,6 +81,7 @@ export function AwardsTab({ championshipId, seasonId, permissions }: Props) {
     setToggling(true);
     try {
       await api.seasons.setAwardsEnabled(season.id, !hasAwards);
+      await refreshSeasons();
       toast.success(hasAwards ? 'Вкладка «Награды» скрыта' : 'Вкладка «Награды» включена');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Не удалось изменить настройку');
@@ -116,6 +107,7 @@ export function AwardsTab({ championshipId, seasonId, permissions }: Props) {
     if (!target) return;
     try {
       await api.awards.remove(target.id);
+      await awardsQ.refresh();
       toast.success(`Номинация «${target.name}» удалена`);
       setDeleting(null);
     } catch (e) {
@@ -140,6 +132,15 @@ export function AwardsTab({ championshipId, seasonId, permissions }: Props) {
         <Skeleton className="h-40" />
       </div>
     );
+  }
+
+  const queries = [awardsQ, teamsQ, driversQ];
+  if (queries.some((query) => query.error)) {
+    return <EmptyState title="Не удалось загрузить награды" action={
+      <Button variant="secondary" onClick={() => void Promise.all(queries.map((q) => q.refresh()))}>
+        Повторить загрузку
+      </Button>
+    } />;
   }
 
   return (
@@ -291,6 +292,7 @@ export function AwardsTab({ championshipId, seasonId, permissions }: Props) {
         <AwardModal
           open={modalOpen}
           onClose={() => setModalOpen(false)}
+          onSaved={awardsQ.refresh}
           championshipId={championshipId}
           seasonId={seasonId}
           award={editing}

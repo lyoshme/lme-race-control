@@ -113,6 +113,8 @@ export interface StageResultRow {
    * `null` — пилот выступал «без команды» (очки в team standings не идут).
    */
   teamId: string | null;
+  /** Missing on results stored before team eligibility was recorded. */
+  countsForTeam?: boolean;
   position: number;
   points: number;
   pole?: boolean;

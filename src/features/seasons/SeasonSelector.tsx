@@ -1,48 +1,22 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, Plus } from 'lucide-react';
-import { useSupabaseQuery } from '@/hooks/useSupabaseQuery';
-import * as api from '@/lib/api';
 import type { Season } from '@/types';
 
 interface Props {
-  championshipId: string;
+  seasons: Season[];
   seasonId: string;
   onChange: (seasonId: string) => void;
-  canManage?: boolean;
-  onSeasonCreated?: (season: Season) => void;
+  onCreate?: () => Promise<boolean>;
+  creating?: boolean;
 }
 
-export function SeasonSelector({
-  championshipId,
-  seasonId,
-  onChange,
-  canManage,
-  onSeasonCreated,
-}: Props) {
+export function SeasonSelector({ seasons, seasonId, onChange, onCreate, creating }: Props) {
   const [open, setOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-
-  const fetcher = useCallback(() => api.seasons.list(championshipId), [championshipId]);
-  const { data: seasons } = useSupabaseQuery<Season[]>(
-    fetcher,
-    [{ table: 'seasons', filter: `championship_id=eq.${championshipId}` }],
-    [championshipId],
-  );
-
-  const current = seasons?.find((s) => s.id === seasonId);
+  const current = seasons.find((s) => s.id === seasonId);
 
   async function handleCreate() {
-    const name = `Сезон ${(seasons?.length ?? 0) + 1}`;
-    setCreating(true);
-    try {
-      const season = await api.seasons.create(championshipId, name);
-      onSeasonCreated?.(season);
-      onChange(season.id);
-      setOpen(false);
-    } finally {
-      setCreating(false);
-    }
+    if (await onCreate?.()) setOpen(false);
   }
 
   return (
@@ -66,7 +40,7 @@ export function SeasonSelector({
             transition={{ type: 'spring', stiffness: 500, damping: 45 }}
             style={{ transformOrigin: 'top right' }}
             className="absolute right-0 top-full mt-1 z-50 min-w-[180px] glass rounded border border-ink-border shadow-lg">
-            {seasons?.map((s) => (
+            {seasons.map((s) => (
               <button
                 key={s.id}
                 onClick={() => { onChange(s.id); setOpen(false); }}
@@ -84,7 +58,7 @@ export function SeasonSelector({
                 </span>
               </button>
             ))}
-            {canManage && (
+            {onCreate && (
               <button
                 onClick={handleCreate}
                 disabled={creating}

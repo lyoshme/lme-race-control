@@ -13,6 +13,7 @@ interface RealtimeFilter {
   table: string;
   /** Фильтр в формате PostgREST: например 'championship_id=eq.UUID' */
   filter?: string;
+  includeDeletes?: boolean;
 }
 
 /**
@@ -62,22 +63,23 @@ export function useSupabaseQuery<T>(
     if (!realtime || realtime.length === 0) return;
     const channelName = `lmerc:${Math.random().toString(36).slice(2)}`;
     let chan = supabase.channel(channelName);
+    const refetch = () => { void refresh(); };
     for (const rt of realtime) {
-      chan = chan.on(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        'postgres_changes' as any,
-        {
-          event: '*',
-          schema: 'public',
-          table: rt.table,
-          filter: rt.filter,
-        },
-        () => {
-          void refresh();
-        },
-      );
+      const filter = { schema: 'public', table: rt.table, filter: rt.filter };
+      if (rt.filter && rt.includeDeletes) {
+        // Deletions can contain only the primary key. Re-read the scoped
+        // query instead of relying on the deleted row's season or championship.
+        chan = chan
+          .on('postgres_changes', { ...filter, event: 'INSERT' }, refetch)
+          .on('postgres_changes', { ...filter, event: 'UPDATE' }, refetch)
+          .on('postgres_changes', { schema: 'public', table: rt.table, event: 'DELETE' }, refetch);
+      } else {
+        chan = chan.on('postgres_changes', { ...filter, event: '*' }, refetch);
+      }
     }
-    chan.subscribe();
+    chan.subscribe((status) => {
+      if (status === 'SUBSCRIBED') refetch();
+    });
     return () => {
       void supabase.removeChannel(chan);
     };
