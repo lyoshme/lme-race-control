@@ -8,5 +8,3 @@ export * as standings from './standings';
 export * as stages from './stages';
 export * as uploads from './uploads';
 export * as editors from './editors';
-export * as notifications from './notifications';
-export * as push from './push';

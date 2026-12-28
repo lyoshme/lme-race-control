@@ -7,8 +7,7 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      // injectManifest: свой sw.ts — precache + runtime-кеш, и позднее сюда же
-      // добавятся обработчики web push (фаза уведомлений).
+      // injectManifest: свой sw.ts для precache и runtime-кеша.
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.ts',

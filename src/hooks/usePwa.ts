@@ -1,43 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
 /* ------------------------------------------------------------------ */
-/* Стandalone-режим: приложение установлено (iOS Home Screen,         */
-/* Android — display-mode: standalone). Понадобится и для push:       */
-/* iOS разрешает запрос push-разрешения только внутри установленного  */
-/* приложения.                                                        */
-/* ------------------------------------------------------------------ */
-
-let standaloneCache: boolean | null = null;
-
-function computeStandalone(): boolean {
-  if (typeof window === 'undefined') return false;
-  const nav = navigator as Navigator & { standalone?: boolean };
-  return (
-    nav.standalone === true ||
-    window.matchMedia('(display-mode: standalone)').matches ||
-    window.matchMedia('(display-mode: minimal-ui)').matches
-  );
-}
-
-export function useStandalone(): boolean {
-  const [standalone, setStandalone] = useState(
-    () => (standaloneCache = standaloneCache ?? computeStandalone()),
-  );
-
-  useEffect(() => {
-    const media = window.matchMedia('(display-mode: standalone)');
-    const onChange = () => {
-      standaloneCache = computeStandalone();
-      setStandalone(standaloneCache);
-    };
-    media.addEventListener?.('change', onChange);
-    return () => media.removeEventListener?.('change', onChange);
-  }, []);
-
-  return standalone;
-}
-
-/* ------------------------------------------------------------------ */
 /* beforeinstallprompt: нативный диалог установки (Chrome/Edge).      */
 /* iOS его не шлёт — там установка только вручную через «На экран      */
 /* “Домой”».                                                          */

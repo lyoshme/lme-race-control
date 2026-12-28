@@ -46,9 +46,12 @@ VITE_SUPABASE_ANON_KEY=eyJhbGciOi...
 ## Бэкенд (Supabase)
 
 1. Создай проект в [Supabase](https://supabase.com)
-2. Открой SQL Editor → New query и выполни `supabase/migrations/0001_init.sql`
-3. Включи **Realtime** для таблиц: championships, teams, drivers, scoring_systems, standings, stages
-4. Создай Storage buckets: `banners`, `logos`, `photos` (public)
+2. Для пустой БД примени SQL-файлы из `supabase/migrations/` по порядку. Для существующей БД применяй только новые миграции по её истории. `0010_remove_duplicates.sql` нельзя повторно запускать на базе с сезонами.
+3. Проверь подписки **Realtime** для `championships`, `teams`, `drivers`, `scoring_systems`, `standings` и `stages`. Миграция 0001 создаёт Storage buckets `banners`, `logos` и `photos`.
+
+### Обновление проекта, в котором были включены уведомления
+
+Миграция 0110 удаляет историю уведомлений, подписки и связанные триггеры. Обнови фронтенд вместе с миграцией. Если ранее разворачивалась Supabase Edge Function `send-push`, удали её и её настройки из панели Supabase. Удали оттуда `SEND_PUSH_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` и `VAPID_SUBJECT`, если они использовались только этой функцией. Удали `VITE_VAPID_PUBLIC_KEY` из настроек Vercel, если он был задан.
 
 ### Первый админ
 
