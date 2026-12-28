@@ -158,7 +158,7 @@ export function TeamsTab({ championshipId, seasonId, permissions }: Props) {
   }
   const orphans = driversByTeam.get(null) ?? [];
 
-  if (dataLoading && teams.length === 0 && drivers.length === 0) {
+  if (dataLoading) {
     return (
       <div className="flex flex-col gap-4">
         <Skeleton className="h-12" />
@@ -167,6 +167,16 @@ export function TeamsTab({ championshipId, seasonId, permissions }: Props) {
           <Skeleton className="h-48" />
         </div>
       </div>
+    );
+  }
+
+  if (teamsQ.error || driversQ.error) {
+    return (
+      <EmptyState title="Не удалось загрузить состав сезона" action={
+        <Button variant="secondary" onClick={() => void Promise.all([teamsQ.refresh(), driversQ.refresh()])}>
+          Повторить загрузку
+        </Button>
+      } />
     );
   }
 

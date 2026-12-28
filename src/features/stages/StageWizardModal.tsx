@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Flag, Trophy, Zap } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input, Select } from '@/components/ui/Input';
+import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/components/toast/ToastContext';
 import * as api from '@/lib/api';
+import { uuid } from '@/lib/id';
 import { buildStageResults } from '@/lib/standingsCalc';
 import type {
   Driver,
@@ -28,6 +30,37 @@ interface Props {
 
 type Step = 1 | 2 | 3 | 4;
 
+interface PendingConfirmation {
+  id: string;
+  generation: string;
+  stage: Omit<Stage, 'id' | 'createdAt'>;
+}
+
+function readPending(key: string): PendingConfirmation | null {
+  try {
+    const value = sessionStorage.getItem(key);
+    return value ? JSON.parse(value) as PendingConfirmation : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistPending(key: string, confirmation: PendingConfirmation) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(confirmation));
+  } catch {
+    // The open wizard still retains the request when browser storage is disabled.
+  }
+}
+
+function clearPending(key: string, id: string) {
+  try {
+    if (readPending(key)?.id === id) sessionStorage.removeItem(key);
+  } catch {
+    // The confirmed request can be replayed safely if browser storage is unavailable.
+  }
+}
+
 const STEP_TITLES: Record<Step, string> = {
   1: 'Параметры этапа',
   2: 'Участники',
@@ -41,7 +74,14 @@ const TYPE_LABELS: Record<StageType, string> = {
   sprint: 'Спринт',
 };
 
-export function StageWizardModal({ open, onClose, championshipId, seasonId }: Props) {
+export function StageWizardModal({ open, ...props }: Props) {
+  const { session } = useAuth();
+  if (!open || !session) return null;
+  const draftKey = `lmerc.stageConfirmation.${session.user.id}.${props.championshipId}.${props.seasonId}`;
+  return <StageWizard key={draftKey} draftKey={draftKey} {...props} />;
+}
+
+function StageWizard({ onClose, championshipId, seasonId, draftKey }: Omit<Props, 'open'> & { draftKey: string }) {
   const toast = useToast();
 
   // Данные чемпионата
@@ -67,71 +107,46 @@ export function StageWizardModal({ open, onClose, championshipId, seasonId }: Pr
   const [fastestLapId, setFastestLapId] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const [pending, setPending] = useState(() => readPending(draftKey));
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmClose, setConfirmClose] = useState(false);
 
-  // Загрузка данных при открытии
   useEffect(() => {
-    if (!open) return;
     let alive = true;
-    void (async () => {
-      try {
-        const [t, d, sc, st] = await Promise.all([
-          api.teams.list(championshipId, seasonId),
-          api.drivers.list(championshipId, seasonId),
-          api.scoring.list(championshipId, seasonId),
-          api.standings.get(championshipId, seasonId),
-        ]);
-        if (!alive) return;
-        setTeams(t);
-        setDrivers(d);
-        setScorings(sc);
-        setStandings(st);
-        setScoringId(sc[0]?.id ?? '');
-      } catch (e) {
-        console.error(e);
+    setLoadStatus('loading');
+
+    Promise.all([
+      api.teams.list(championshipId, seasonId),
+      api.drivers.list(championshipId, seasonId),
+      api.scoring.list(championshipId, seasonId),
+      api.standings.get(championshipId, seasonId),
+    ]).then(([teams, drivers, scorings, standings]) => {
+      if (!alive) return;
+      setTeams(teams);
+      setDrivers(drivers);
+      setScorings(scorings);
+      setStandings(standings);
+      setScoringId(scorings[0]?.id ?? '');
+
+      if (standings?.initialized) {
+        const selectedTeams = new Set(standings.selectedTeamIds);
+        const selectedDrivers = new Set(standings.selectedDriverIds);
+        setParticipantIds(drivers.filter((driver) =>
+          driver.id in standings.driverPoints ||
+          (driver.teamId && selectedTeams.has(driver.teamId)) ||
+          selectedDrivers.has(driver.id),
+        ).map((driver) => driver.id));
       }
-    })();
+      setLoadStatus('ready');
+    }).catch(() => {
+      if (alive) setLoadStatus('error');
+    });
 
-    // reset wizard state
-    setStep(1);
-    setName('');
-    setTrack('');
-    setDate(new Date().toISOString().slice(0, 10));
-    setType('race');
-    setParticipantIds([]);
-    setOrderedIds([]);
-    setPoleId(null);
-    setFastestLapId(null);
-    setErrors({});
-    setConfirmClose(false);
-
-    return () => {
-      alive = false;
-    };
-  }, [open, championshipId, seasonId]);
-
-  // Eligible — пилоты, которые либо есть в standings.driverPoints,
-  // либо состоят в одной из выбранных для чемпионата команд, либо
-  // включены в чемпионат индивидуально (см. миграцию 0060).
-  const eligibleDrivers = useMemo(() => {
-    if (!standings?.initialized) return [];
-    const selectedTeamIds = new Set(standings.selectedTeamIds);
-    return drivers.filter(
-      (d) =>
-        d.id in standings.driverPoints ||
-        (d.teamId && selectedTeamIds.has(d.teamId)) ||
-        standings.selectedDriverIds.includes(d.id),
-    );
-  }, [drivers, standings]);
-
-  // По умолчанию — все eligible как участники
-  useEffect(() => {
-    if (open && eligibleDrivers.length > 0 && participantIds.length === 0) {
-      setParticipantIds(eligibleDrivers.map((d) => d.id));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, eligibleDrivers.length]);
+    return () => { alive = false; };
+  }, [championshipId, seasonId, loadAttempt]);
 
   const driverMap = useMemo(
     () => new Map(drivers.map((d) => [d.id, d])),
@@ -158,11 +173,21 @@ export function StageWizardModal({ open, onClose, championshipId, seasonId }: Pr
       toast.error('Выберите хотя бы одного пилота');
       return false;
     }
+    if (new Set(participantIds).size !== participantIds.length ||
+        participantIds.some((id) => !driverMap.has(id))) {
+      toast.error('Проверьте список пилотов текущего сезона');
+      return false;
+    }
     return true;
   }
   function validateStep3(): boolean {
-    if (orderedIds.length !== participantIds.length) {
-      toast.error('Расставьте всех участников');
+    const participants = new Set(participantIds);
+    if (orderedIds.length !== participants.size ||
+        new Set(orderedIds).size !== orderedIds.length ||
+        orderedIds.some((id) => !participants.has(id)) ||
+        (poleId && !participants.has(poleId)) ||
+        (fastestLapId && !participants.has(fastestLapId))) {
+      toast.error('Проверьте расстановку и бонусы всех участников');
       return false;
     }
     return true;
@@ -195,41 +220,59 @@ export function StageWizardModal({ open, onClose, championshipId, seasonId }: Pr
   }
 
   async function save() {
-    if (!scoring || !standings) return;
+    if (saving.current) return;
+
+    let confirmation = pending;
+    if (!confirmation) {
+      if (loadStatus !== 'ready' || !scoring || !standings?.initialized ||
+          !validateStep1() || !validateStep2() || !validateStep3()) return;
+
+      confirmation = {
+        id: uuid(),
+        generation: standings.generation,
+        stage: {
+          championshipId,
+          seasonId,
+          name: name.trim(),
+          track: track.trim(),
+          date,
+          type,
+          scoringId,
+          participantIds,
+          results: buildStageResults({
+            scoring,
+            orderedDriverIds: orderedIds,
+            poleDriverId: poleId,
+            fastestLapDriverId: fastestLapId,
+            driverTeamMap: new Map(drivers.map((d) => [d.id, d.teamId])),
+          }),
+        },
+      };
+      persistPending(draftKey, confirmation);
+      setPending(confirmation);
+    }
+
+    saving.current = true;
     setBusy(true);
     try {
-      const driverTeamMap = new Map(drivers.map((d) => [d.id, d.teamId]));
-      const results = buildStageResults({
-        scoring,
-        orderedDriverIds: orderedIds,
-        poleDriverId: poleId,
-        fastestLapDriverId: fastestLapId,
-        driverTeamMap,
-      });
-
-      const stagePayload: Omit<Stage, 'id' | 'createdAt'> = {
-        championshipId,
-        seasonId,
-        name: name.trim(),
-        track: track.trim(),
-        date,
-        type,
-        scoringId,
-        participantIds,
-        results,
-      };
-
-      // Сохраняем этап и применяем очки к standings атомарно (одна
-      // транзакция в БД через RPC confirm_stage).
-      const created = await api.stages.confirm(stagePayload);
-
-      toast.success(`Этап «${created.name}» добавлен`);
+      const created = await api.stages.confirm(
+        confirmation.stage, confirmation.generation, confirmation.id,
+      );
+      clearPending(draftKey, confirmation.id);
+      setPending(null);
+      toast.success(`Этап «${created.name}» сохранён`);
       onClose();
-    } catch (e) {
-      console.error(e);
-      const msg = e instanceof Error ? e.message : 'Не удалось сохранить этап';
-      toast.error(msg);
+    } catch (error) {
+      if (typeof error === 'object' && error && 'code' in error && error.code === 'P0001' &&
+          'message' in error && typeof error.message === 'string') {
+        clearPending(draftKey, confirmation.id);
+        setPending(null);
+        toast.error(error.message);
+      } else {
+        toast.error('Не удалось подтвердить сохранение. Повторите отправку этого этапа.');
+      }
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -245,27 +288,29 @@ export function StageWizardModal({ open, onClose, championshipId, seasonId }: Pr
     (step > 1 || name.trim() !== '' || track.trim() !== '');
 
   function requestClose() {
-    if (dirty) setConfirmClose(true);
+    if (pending) onClose();
+    else if (dirty) setConfirmClose(true);
     else onClose();
   }
 
   return (
     <>
     <Modal
-      open={open}
+      open
       onClose={onClose}
       onBeforeClose={() => {
-        if (dirty) {
+        if (saving.current) return false;
+        if (!pending && dirty) {
           setConfirmClose(true);
           return false;
         }
         return true;
       }}
-      title={`Новый этап — шаг ${step}/4: ${STEP_TITLES[step]}`}
+      title={pending ? 'Подтверждение сохранения' : `Новый этап — шаг ${step}/4: ${STEP_TITLES[step]}`}
       size="lg"
       footer={
         <>
-          {step > 1 && (
+          {!pending && step > 1 && (
             <Button
               variant="ghost"
               icon={<ChevronLeft size={16} />}
@@ -277,12 +322,12 @@ export function StageWizardModal({ open, onClose, championshipId, seasonId }: Pr
           )}
           <div className="flex-1" />
           <Button variant="ghost" onClick={requestClose} disabled={busy}>
-            Отмена
+            {pending ? 'Закрыть' : 'Отмена'}
           </Button>
-          {step < 4 ? (
+          {!pending && step < 4 ? (
             <Button
               onClick={next}
-              disabled={noScoring || notInitialized}
+              disabled={loadStatus !== 'ready' || noScoring || notInitialized}
               icon={<ChevronRight size={16} />}
               iconRight
             >
@@ -294,13 +339,31 @@ export function StageWizardModal({ open, onClose, championshipId, seasonId }: Pr
               onClick={save}
               loading={busy}
             >
-              Сохранить этап
+              {pending ? 'Повторить отправку' : 'Сохранить этап'}
             </Button>
           )}
         </>
       }
     >
-      {notInitialized ? (
+      {pending ? (
+        <div className="space-y-2 py-4">
+          <p className="font-bold">{pending.stage.name} · {pending.stage.track}</p>
+          <p className="text-sm text-text-secondary" role="status">
+            {busy
+              ? 'Сохраняем результаты…'
+              : 'Сохранение могло пройти. Повторите отправку, чтобы получить итог без повторного начисления очков.'}
+          </p>
+        </div>
+      ) : loadStatus === 'loading' ? (
+        <p role="status" className="py-6 text-center text-text-secondary">Загрузка данных сезона…</p>
+      ) : loadStatus === 'error' ? (
+        <div className="flex flex-col items-center gap-3 py-6">
+          <p role="alert">Не удалось загрузить данные сезона.</p>
+          <Button variant="secondary" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
+            Повторить загрузку
+          </Button>
+        </div>
+      ) : notInitialized ? (
         <div className="flex flex-col items-center text-center gap-2 py-6">
           <Flag size={36} className="text-text-muted" />
           <h3 className="text-base uppercase tracking-section font-bold">
@@ -343,7 +406,7 @@ export function StageWizardModal({ open, onClose, championshipId, seasonId }: Pr
           {step === 2 && (
             <ParticipantsStep
               // Все пилоты сезона: включённые в зачёт должны быть выбраны
-              // по умолчанию (см. эффект ниже), но любой пилот добавляется
+              // по умолчанию, но любой пилот добавляется
               // в этап индивидуально независимо от команд/зачёта.
               drivers={drivers}
               teams={teams}

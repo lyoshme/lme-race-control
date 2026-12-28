@@ -256,23 +256,13 @@ export function rowToStandings(r: StandingsRow): Standings {
   return {
     championshipId: r.championship_id,
     seasonId: r.season_id,
+    generation: r.generation,
+    updatedAt: r.updated_at,
     initialized: r.initialized,
     selectedTeamIds: r.selected_team_ids ?? [],
     selectedDriverIds: r.selected_driver_ids ?? [],
     driverPoints: r.driver_points ?? {},
     teamPoints: r.team_points ?? {},
-  };
-}
-
-export function standingsToUpsert(s: Standings): Partial<StandingsRow> {
-  return {
-    championship_id: s.championshipId,
-    season_id: s.seasonId,
-    initialized: s.initialized,
-    selected_team_ids: s.selectedTeamIds,
-    selected_driver_ids: s.selectedDriverIds,
-    driver_points: s.driverPoints,
-    team_points: s.teamPoints,
   };
 }
 

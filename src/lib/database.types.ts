@@ -93,6 +93,7 @@ export interface ScoringSystemRow {
 export interface StandingsRow {
   championship_id: string;
   season_id: string;
+  generation: string;
   initialized: boolean;
   selected_team_ids: string[];
   selected_driver_ids: string[];

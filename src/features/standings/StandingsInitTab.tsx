@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Check, RotateCcw, Flag, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Avatar } from '@/components/ui/Avatar';
 import { useToast } from '@/components/toast/ToastContext';
@@ -15,10 +16,11 @@ import { TeamsTable } from './TeamsTable';
 interface Props {
   championshipId: string;
   seasonId: string;
+  seasonName: string;
   permissions?: EditorPermissions;
 }
 
-export function StandingsInitTab({ championshipId, seasonId, permissions }: Props) {
+export function StandingsInitTab({ championshipId, seasonId, seasonName, permissions }: Props) {
   const canWrite = permissions?.canManageStages ?? true;
   const toast = useToast();
 
@@ -63,36 +65,25 @@ export function StandingsInitTab({ championshipId, seasonId, permissions }: Prop
   const standings = standingsQ.data ?? null;
   const stages = stagesQ.data ?? [];
 
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  // Отдельные пилоты — одиночки и пилоты команд, не включённых в чемпионат
-  const [selectedSolo, setSelectedSolo] = useState<Set<string>>(new Set());
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [teamSelection, setSelected] = useState<Set<string> | null>(null);
+  const [soloSelection, setSelectedSolo] = useState<Set<string> | null>(null);
+  const [resetTarget, setResetTarget] = useState<{ standings: Standings; stageCount: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const writing = useRef(false);
 
-  // Пилоты, доступные для индивидуального включения: без команды либо в
-  // командах, не выбранных для чемпионата (пилоты выбранных команд
-  // попадают в зачёт автоматически через selectedTeamIds)
-  const selectedTeamSet = useMemo(() => new Set(selected), [selected]);
-  const soloCandidates = useMemo(
-    () => drivers.filter((d) => !d.teamId || !selectedTeamSet.has(d.teamId)),
-    [drivers, selectedTeamSet],
-  );
+  const selected = teamSelection ?? new Set(teams.map((team) => team.id));
+  const selectedSolo = soloSelection ?? new Set(drivers.filter((driver) => !driver.teamId).map((driver) => driver.id));
+  const soloCandidates = drivers.filter((driver) => !driver.teamId || !selected.has(driver.teamId));
 
-  // Сбрасываем выбор при смене чемпионата/сезона и при появлении данных
-  useEffect(() => {
-    if (standings?.initialized) {
-      setSelected(new Set(standings.selectedTeamIds));
-      setSelectedSolo(new Set(standings.selectedDriverIds ?? []));
-    } else {
-      setSelected(new Set(teams.map((t) => t.id)));
-      setSelectedSolo(new Set(drivers.filter((d) => !d.teamId).map((d) => d.id)));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [standings?.initialized, championshipId, seasonId]);
+  const queries = [teamsQ, driversQ, standingsQ, stagesQ];
+  const loading = queries.some((query) => query.loading);
+  const loadFailed = queries.some((query) => query.error);
+  const refresh = () => Promise.all(queries.map((query) => query.refresh()));
 
   function toggle(id: string) {
     if (standings?.initialized) return;
     setSelected((prev) => {
-      const next = new Set(prev);
+      const next = new Set(prev ?? selected);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
@@ -107,7 +98,7 @@ export function StandingsInitTab({ championshipId, seasonId, permissions }: Prop
   function toggleSolo(id: string) {
     if (standings?.initialized) return;
     setSelectedSolo((prev) => {
-      const next = new Set(prev);
+      const next = new Set(prev ?? selectedSolo);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
@@ -120,76 +111,62 @@ export function StandingsInitTab({ championshipId, seasonId, permissions }: Prop
     setSelectedSolo(new Set());
   }
 
-  async function initialize() {
-    const selectedTeamsArr = teams.filter((t) => selected.has(t.id));
-    const selectedSoloDrivers = drivers.filter((d) => selectedSolo.has(d.id));
-    if (selectedTeamsArr.length === 0 && selectedSoloDrivers.length === 0) {
-      toast.error('Выберите хотя бы одну команду или пилота');
-      return;
-    }
-    // Пилоты выбранных команд — весь ростер этих команд
-    const selectedDrivers = [
-      ...selectedTeamsArr.flatMap((t) => drivers.filter((d) => d.teamId === t.id)),
-      ...selectedSoloDrivers,
-    ];
-    if (selectedDrivers.length === 0) {
-      toast.error('У выбранных команд нет пилотов');
-      return;
-    }
-
-    const driverPoints: Standings['driverPoints'] = {};
-    for (const d of selectedDrivers) {
-      driverPoints[d.id] = { points: 0, wins: 0, podiums: 0 };
-    }
-    const teamPoints: Standings['teamPoints'] = {};
-    for (const t of selectedTeamsArr) {
-      teamPoints[t.id] = 0;
-    }
-
-    const s: Standings = {
-      championshipId,
-      seasonId,
-      initialized: true,
-      selectedTeamIds: selectedTeamsArr.map((t) => t.id),
-      selectedDriverIds: selectedSoloDrivers.map((d) => d.id),
-      driverPoints,
-      teamPoints,
-    };
+  async function mutate(action: () => Promise<void>, success: string, fallback: string) {
+    if (!canWrite || writing.current || loading || loadFailed) return;
+    writing.current = true;
+    setBusy(true);
     try {
-      await api.standings.upsert(s);
-      toast.success('Чемпионат инициализирован');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Не удалось инициализировать');
+      await action();
+      toast.success(success);
+    } catch (error) {
+      const message = typeof error === 'object' && error && 'message' in error
+        && typeof error.message === 'string' ? error.message : fallback;
+      toast.error(message);
+    } finally {
+      await refresh();
+      writing.current = false;
+      setBusy(false);
     }
   }
 
-  async function reset() {
-    try {
-      await api.standings.remove(championshipId, seasonId);
-      toast.success('Таблицы сброшены');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Не удалось сбросить');
-    }
-  }
-
-  async function resetWithStages() {
-    // 1. Сначала удаляем этапы — каждое удаление атомарно откатывает очки
-    //    (RPC delete_stage). Пока этап не удалён, таблицы остаются точными.
-    try {
-      const stages = await api.stages.list(championshipId, seasonId);
-      await Promise.all(stages.map((s) => api.stages.remove(s.id)));
-    } catch (e) {
-      console.error(e);
-      toast.error(
-        e instanceof Error ? e.message : 'Не удалось удалить этапы — сброшено частично',
-      );
+  function initialize() {
+    if (standings?.initialized || stages.length > 0) return;
+    const teamIds = teams.filter((team) => selected.has(team.id)).map((team) => team.id);
+    const driverIds = soloCandidates.filter((driver) => selectedSolo.has(driver.id)).map((driver) => driver.id);
+    if (driverIds.length === 0 && !drivers.some((driver) => driver.teamId && selected.has(driver.teamId))) {
+      toast.error('Выберите хотя бы одного пилота или команду с пилотами');
       return;
     }
-    // 2. Только после успешного удаления этапов сбрасываем сами таблицы
-    await reset();
+
+    void mutate(
+      () => api.standings.initialize(championshipId, seasonId, teamIds, driverIds),
+      'Чемпионат инициализирован',
+      'Не удалось инициализировать таблицы',
+    );
   }
 
-  if (drivers.length === 0) {
+  function reset() {
+    if (!resetTarget) return;
+    const target = resetTarget.standings;
+    setResetTarget(null);
+    void mutate(() => api.standings.reset(target), 'Таблицы сброшены', 'Не удалось сбросить таблицы');
+  }
+
+  if (loading) return <Skeleton className="h-48" />;
+  if (loadFailed) {
+    return <EmptyState title="Не удалось загрузить зачёт" action={
+      <Button variant="secondary" onClick={() => void refresh()}>Повторить загрузку</Button>
+    } />;
+  }
+  if (!standings?.initialized && stages.length > 0) {
+    return <EmptyState
+      icon={<AlertTriangle size={36} />}
+      title="В сезоне есть этапы без таблицы"
+      description="Перед инициализацией нужно сверить историю результатов."
+    />;
+  }
+
+  if (!standings?.initialized && drivers.length === 0) {
     return (
       <EmptyState
         icon={<Flag size={36} />}
@@ -225,7 +202,8 @@ export function StandingsInitTab({ championshipId, seasonId, permissions }: Prop
             <Button
               variant="danger"
               icon={<RotateCcw size={16} />}
-              onClick={() => setConfirmReset(true)}
+              onClick={() => setResetTarget({ standings, stageCount: stages.length })}
+              disabled={busy}
             >
               Сбросить
             </Button>
@@ -248,16 +226,15 @@ export function StandingsInitTab({ championshipId, seasonId, permissions }: Prop
         </div>
 
         <ConfirmDialog
-          open={confirmReset}
+          open={resetTarget !== null}
           title="Сбросить таблицы?"
-          message="Очки и инициализация будут удалены. История этапов (если есть) также будет очищена. Это действие необратимо."
+          message={resetTarget
+            ? `В сезоне «${seasonName}» будут удалены все этапы и зачёт. Загружено этапов: ${resetTarget.stageCount}. Это действие необратимо.`
+            : ''}
           destructive
           confirmLabel="Сбросить"
-          onConfirm={() => {
-            void resetWithStages();
-            setConfirmReset(false);
-          }}
-          onCancel={() => setConfirmReset(false)}
+          onConfirm={reset}
+          onCancel={() => setResetTarget(null)}
         />
       </div>
     );
@@ -402,6 +379,7 @@ export function StandingsInitTab({ championshipId, seasonId, permissions }: Prop
           <Button
             icon={<Check size={16} />}
             onClick={initialize}
+            loading={busy}
             disabled={selected.size === 0 && selectedSolo.size === 0}
           >
             Инициализировать чемпионат

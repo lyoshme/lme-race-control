@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import type { Standings } from '@/types';
-import { rowToStandings, standingsToUpsert } from './mappers';
+import { rowToStandings } from './mappers';
 
 export async function get(championshipId: string, seasonId: string): Promise<Standings | null> {
   const { data, error } = await supabase
@@ -13,21 +13,24 @@ export async function get(championshipId: string, seasonId: string): Promise<Sta
   return data ? rowToStandings(data) : null;
 }
 
-export async function upsert(s: Standings): Promise<Standings> {
-  const { data, error } = await supabase
-    .from('standings')
-    .upsert(standingsToUpsert(s) as never, { onConflict: 'championship_id,season_id' })
-    .select('*')
-    .single();
+export async function initialize(
+  championshipId: string, seasonId: string, teamIds: string[], driverIds: string[],
+): Promise<void> {
+  const { error } = await supabase.rpc('initialize_standings', {
+    p_champ: championshipId,
+    p_season: seasonId,
+    p_teams: teamIds,
+    p_drivers: driverIds,
+  } as never);
   if (error) throw error;
-  return rowToStandings(data);
 }
 
-export async function remove(championshipId: string, seasonId: string): Promise<void> {
-  const { error } = await supabase
-    .from('standings')
-    .delete()
-    .eq('championship_id', championshipId)
-    .eq('season_id', seasonId);
+export async function reset(standings: Standings): Promise<void> {
+  const { error } = await supabase.rpc('reset_standings', {
+    p_champ: standings.championshipId,
+    p_season: standings.seasonId,
+    p_generation: standings.generation,
+    p_updated_at: standings.updatedAt,
+  } as never);
   if (error) throw error;
 }

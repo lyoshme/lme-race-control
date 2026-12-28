@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { Plus, Calendar, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useToast } from '@/components/toast/ToastContext';
 import { useSupabaseQuery } from '@/hooks/useSupabaseQuery';
@@ -67,15 +68,30 @@ export function StagesTab({ championshipId, seasonId, permissions }: Props) {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<Stage | null>(null);
 
+  async function refreshResults() {
+    await Promise.all([stagesQ.refresh(), standingsQ.refresh()]);
+  }
+
   async function handleDelete(stage: Stage) {
     try {
       // Удаление + откат очков — одна атомарная транзакция в БД (RPC delete_stage):
       // клиентский откат не нужен и был бы двойным минусом.
-      await api.stages.remove(stage.id);
+      await api.stages.remove(stage);
+      await refreshResults();
       toast.success(`Этап «${stage.name}» удалён, очки откатились`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Не удалось удалить этап');
     }
+  }
+
+  const queries = [stagesQ, driversQ, teamsQ, standingsQ];
+  if (queries.some((query) => query.loading)) return <Skeleton className="h-48" />;
+  if (queries.some((query) => query.error)) {
+    return <EmptyState title="Не удалось загрузить этапы" action={
+      <Button variant="secondary" onClick={() => void Promise.all(queries.map((q) => q.refresh()))}>
+        Повторить загрузку
+      </Button>
+    } />;
   }
 
   if (!standings?.initialized) {
@@ -93,6 +109,11 @@ export function StagesTab({ championshipId, seasonId, permissions }: Props) {
     if (a.date !== b.date) return b.date.localeCompare(a.date);
     return b.createdAt - a.createdAt;
   });
+
+  function closeWizard() {
+    setWizardOpen(false);
+    void refreshResults();
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -141,7 +162,7 @@ export function StagesTab({ championshipId, seasonId, permissions }: Props) {
       {canWrite && (
         <StageWizardModal
           open={wizardOpen}
-          onClose={() => setWizardOpen(false)}
+          onClose={closeWizard}
           championshipId={championshipId}
           seasonId={seasonId}
         />

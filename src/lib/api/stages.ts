@@ -19,17 +19,23 @@ export async function list(championshipId: string, seasonId: string): Promise<St
  * второго этап оставался без очков, а параллельные подтверждения двух
  * редакторов могли перезаписать друг друга.
  */
-export async function confirm(s: Omit<Stage, 'id' | 'createdAt'>): Promise<Stage> {
+export async function confirm(
+  s: Omit<Stage, 'id' | 'createdAt'>,
+  generation: string,
+  confirmationId: string,
+): Promise<Stage> {
   const { data: newId, error } = await supabase.rpc('confirm_stage', {
-    champ_id: s.championshipId,
-    season_id: s.seasonId,
-    stage_name: s.name,
-    stage_track: s.track,
-    stage_date: s.date,
-    stage_type: s.type,
-    scoring_id: s.scoringId || null,
-    participant_ids: s.participantIds,
-    results: s.results,
+    p_champ: s.championshipId,
+    p_season: s.seasonId,
+    p_generation: generation,
+    p_confirmation_id: confirmationId,
+    p_name: s.name,
+    p_track: s.track,
+    p_date: s.date,
+    p_type: s.type,
+    p_scoring: s.scoringId,
+    p_participants: s.participantIds,
+    p_results: s.results,
   } as never);
   if (error) throw error;
   // Локальный объект для тоста/навигации; авторитетные данные придут по realtime.
@@ -41,7 +47,11 @@ export async function confirm(s: Omit<Stage, 'id' | 'createdAt'>): Promise<Stage
  * (RPC delete_stage). Идемпотентно: повторное удаление несуществующего этапа
  * не является ошибкой — двойной откат очков невозможен.
  */
-export async function remove(id: string): Promise<void> {
-  const { error } = await supabase.rpc('delete_stage', { stage_id: id } as never);
+export async function remove(stage: Pick<Stage, 'id' | 'championshipId' | 'seasonId'>): Promise<void> {
+  const { error } = await supabase.rpc('delete_stage', {
+    p_champ: stage.championshipId,
+    p_season: stage.seasonId,
+    p_stage: stage.id,
+  } as never);
   if (error) throw error;
 }

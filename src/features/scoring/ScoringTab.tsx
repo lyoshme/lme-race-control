@@ -3,6 +3,7 @@ import { Plus, Save, Trash2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/toast/ToastContext';
 import { useSupabaseQuery } from '@/hooks/useSupabaseQuery';
@@ -25,7 +26,7 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
     () => api.scoring.list(championshipId, seasonId),
     [championshipId, seasonId],
   );
-  const { data: systemsData } = useSupabaseQuery<ScoringSystem[]>(
+  const { data: systemsData, loading, error, refresh } = useSupabaseQuery<ScoringSystem[]>(
     fetcher,
     [{ table: 'scoring_systems', filter: `championship_id=eq.${championshipId}` }],
     [championshipId, seasonId],
@@ -150,6 +151,15 @@ export function ScoringTab({ championshipId, seasonId, permissions }: Props) {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Не удалось удалить');
     }
+  }
+
+  if (loading) return <Skeleton className="h-48" />;
+  if (error) {
+    return (
+      <EmptyState title="Не удалось загрузить системы очков" action={
+        <Button variant="secondary" onClick={() => void refresh()}>Повторить загрузку</Button>
+      } />
+    );
   }
 
   if (systems.length === 0) {

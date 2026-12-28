@@ -95,6 +95,8 @@ export interface DriverPointsRow {
 export interface Standings {
   championshipId: string;
   seasonId: string;
+  generation: string;
+  updatedAt: string;
   initialized: boolean;
   selectedTeamIds: string[];
   /** Пилоты, включённые в чемпионат индивидуально (команды нет или не выбрана). */

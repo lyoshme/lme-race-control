@@ -46,7 +46,7 @@ export function ChampionshipManage({ championshipId, tab }: Props) {
     () => api.seasons.list(championshipId),
     [championshipId],
   );
-  const { data: seasons } = useSupabaseQuery<Season[]>(
+  const { data: seasons, loading: seasonsLoading, error: seasonsError, refresh: refreshSeasons } = useSupabaseQuery<Season[]>(
     seasonsFetcher,
     [{ table: 'seasons', filter: `championship_id=eq.${championshipId}` }],
     [championshipId],
@@ -165,6 +165,10 @@ export function ChampionshipManage({ championshipId, tab }: Props) {
   }
 
   const moderation = championship.moderationStatus;
+  const season = seasons?.find((item) => item.id === seasonId);
+  const seasonKey = `${championshipId}:${seasonId}`;
+  const seasonTab = tab === 'teams' || tab === 'scoring' || tab === 'standings' ||
+    tab === 'stages' || tab === 'awards';
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
@@ -236,17 +240,26 @@ export function ChampionshipManage({ championshipId, tab }: Props) {
       />
 
       <div className="py-6">
-        {tab === 'settings' && <SettingsTab championship={championship} permissions={permissions} />}
-        {tab === 'teams' && <TeamsTab championshipId={championshipId} seasonId={seasonId} permissions={permissions} />}
-        {tab === 'scoring' && <ScoringTab championshipId={championshipId} seasonId={seasonId} permissions={permissions} />}
-        {tab === 'standings' && <StandingsInitTab championshipId={championshipId} seasonId={seasonId} permissions={permissions} />}
-        {tab === 'stages' && <StagesTab championshipId={championshipId} seasonId={seasonId} permissions={permissions} />}
+        {tab === 'settings' && <SettingsTab key={championshipId} championship={championship} permissions={permissions} />}
+        {seasonTab && seasonsLoading && <Skeleton className="h-48" />}
+        {seasonTab && seasonsError && (
+          <EmptyState title="Не удалось загрузить сезоны" action={
+            <Button variant="secondary" onClick={() => void refreshSeasons()}>Повторить загрузку</Button>
+          } />
+        )}
+        {seasonTab && !season && !seasonsLoading && !seasonsError && (
+          <EmptyState title="Выберите сезон" description="Для этой вкладки нужен сезон чемпионата." />
+        )}
+        {tab === 'teams' && season && <TeamsTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} permissions={permissions} />}
+        {tab === 'scoring' && season && <ScoringTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} permissions={permissions} />}
+        {tab === 'standings' && season && <StandingsInitTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} seasonName={season.name} permissions={permissions} />}
+        {tab === 'stages' && season && <StagesTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} permissions={permissions} />}
         {tab === 'editors' && (isOwner || isAdmin) && <EditorsTab championshipId={championshipId} />}
         {tab === 'seasons' && (isOwner || isAdmin) && (
           <SeasonsTab championshipId={championshipId} currentSeasonId={seasonId} onSeasonChange={setSeasonId} />
         )}
-        {tab === 'awards' && (isOwner || isAdmin) && (
-          <AwardsTab championshipId={championshipId} seasonId={seasonId} permissions={permissions} />
+        {tab === 'awards' && season && (isOwner || isAdmin) && (
+          <AwardsTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} permissions={permissions} />
         )}
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 
 interface QueryState<T> {
@@ -27,39 +27,35 @@ export function useSupabaseQuery<T>(
   realtime?: RealtimeFilter[],
   deps: React.DependencyList = [],
 ): QueryState<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
-
-  // Стабильная ссылка на fetcher для realtime-листенера
-  const fetcherRef = useRef(fetcher);
-  fetcherRef.current = fetcher;
-
-  // Счётчик запросов: ответ устаревшего запроса не должен перезаписывать
-  // более свежий (депс-чейндж и realtime-события могут вызывать refresh
-  // одновременно, а сеть не гарантирует порядок ответов).
-  const seqRef = useRef(0);
+  // Keep data and in-flight requests tied to the dependency scope.
+  const scope = useMemo(() => ({ fetcher, sequence: 0 }), deps);
+  scope.fetcher = fetcher;
+  const [state, setState] = useState<Omit<QueryState<T>, 'refresh'> & { scope: typeof scope }>(
+    () => ({ scope, data: null, loading: true, error: null }),
+  );
 
   const refresh = useCallback(async () => {
-    const seq = ++seqRef.current;
-    setError(null);
+    const sequence = ++scope.sequence;
     try {
-      const result = await fetcherRef.current();
-      if (seq !== seqRef.current) return;
-      setData(result);
+      const data = await scope.fetcher();
+      if (sequence !== scope.sequence) return;
+      setState((previous) => previous.scope === scope
+        ? { scope, data, loading: false, error: null }
+        : previous);
     } catch (e) {
-      if (seq !== seqRef.current) return;
-      setError(e instanceof Error ? e : new Error(String(e)));
-    } finally {
-      if (seq === seqRef.current) setLoading(false);
+      if (sequence !== scope.sequence) return;
+      const error = e instanceof Error ? e : new Error(String(e));
+      setState((previous) => previous.scope === scope
+        ? { scope, data: null, loading: false, error }
+        : previous);
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
-    setLoading(true);
+    setState({ scope, data: null, loading: true, error: null });
     void refresh();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+    return () => { scope.sequence++; };
+  }, [scope, refresh]);
 
   // Realtime
   useEffect(() => {
@@ -86,7 +82,9 @@ export function useSupabaseQuery<T>(
       void supabase.removeChannel(chan);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [refresh]);
 
+  if (state.scope !== scope) return { data: null, loading: true, error: null, refresh };
+  const { data, loading, error } = state;
   return { data, loading, error, refresh };
 }
