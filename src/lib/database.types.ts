@@ -42,6 +42,7 @@ export interface SeasonRow {
   is_active: boolean;
   has_awards: boolean;
   stage_format: Season['stageFormat'];
+  stage_format_pending: boolean;
   finished_at: string | null;
   created_at: string;
 }

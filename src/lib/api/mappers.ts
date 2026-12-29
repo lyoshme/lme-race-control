@@ -96,6 +96,7 @@ export function rowToSeason(r: SeasonRow): Season {
     createdAt: new Date(r.created_at).getTime(),
     hasAwards: r.has_awards ?? false,
     stageFormat: r.stage_format ?? 'legacy',
+    stageFormatPending: r.stage_format_pending ?? false,
   };
 }
 

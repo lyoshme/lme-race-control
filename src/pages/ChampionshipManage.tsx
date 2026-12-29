@@ -278,7 +278,11 @@ export function ChampionshipManage({ championshipId, tab }: Props) {
         )}
         {tab === 'teams' && season && <TeamsTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} permissions={permissions} />}
         {tab === 'scoring' && season && <ScoringTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} permissions={permissions} />}
-        {tab === 'standings' && season && <StandingsInitTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} seasonName={season.name} permissions={permissions} grouped={season.stageFormat === 'sessions'} />}
+        {tab === 'standings' && season && (
+          <StandingsInitTab key={seasonKey} championshipId={championshipId} seasonId={seasonId}
+            seasonName={season.name} permissions={permissions} grouped={season.stageFormat === 'sessions'}
+            stageFormatPending={season.stageFormatPending && season.finishedAt === null} refreshSeason={refreshSeasons} />
+        )}
         {tab === 'stages' && season && <StagesTab key={seasonKey} championshipId={championshipId} seasonId={seasonId} permissions={permissions} grouped={season.stageFormat === 'sessions'} />}
         {tab === 'editors' && (isOwner || isAdmin) && <EditorsTab championshipId={championshipId} />}
         {tab === 'seasons' && (isOwner || isAdmin) && seasons && (

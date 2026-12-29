@@ -19,9 +19,11 @@ interface Props {
   seasonName: string;
   permissions?: EditorPermissions;
   grouped?: boolean;
+  stageFormatPending: boolean;
+  refreshSeason: () => Promise<void>;
 }
 
-export function StandingsInitTab({ championshipId, seasonId, seasonName, permissions, grouped = false }: Props) {
+export function StandingsInitTab({ championshipId, seasonId, seasonName, permissions, grouped = false, stageFormatPending, refreshSeason }: Props) {
   const canWrite = permissions?.canManageStages ?? true;
   const toast = useToast();
 
@@ -80,7 +82,7 @@ export function StandingsInitTab({ championshipId, seasonId, seasonName, permiss
   const queries = [teamsQ, driversQ, standingsQ, stagesQ];
   const loading = queries.some((query) => query.loading);
   const loadFailed = queries.some((query) => query.error);
-  const refresh = () => Promise.all(queries.map((query) => query.refresh()));
+  const refresh = () => Promise.all([...queries.map((query) => query.refresh()), refreshSeason()]);
 
   function toggle(id: string) {
     if (standings?.initialized) return;
@@ -255,6 +257,7 @@ export function StandingsInitTab({ championshipId, seasonId, seasonName, permiss
           получат стартовые позиции с нулевыми очками. Пилоти команд,
           не выбранных ниже, можно включить индивидуально в блоке
           «Отдельные пилоты».
+          {stageFormatPending && <p className="mt-2">После инициализации зачёта в этом сезоне станут доступны этапы с сессиями.</p>}
         </div>
       </div>
 

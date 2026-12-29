@@ -39,6 +39,7 @@ export interface Season {
   /** Публичная вкладка «Награды» включена (см. миграцию 0070). */
   hasAwards: boolean;
   stageFormat: 'legacy' | 'sessions';
+  stageFormatPending: boolean;
 }
 
 export type AwardKind = 'driver' | 'team';
