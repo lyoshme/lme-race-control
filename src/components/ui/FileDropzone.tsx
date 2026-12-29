@@ -95,7 +95,6 @@ export function FileDropzone({
         <span className="text-xs uppercase tracking-badge text-text-secondary">{label}</span>
       )}
       <div
-        onClick={() => !disabled && inputRef.current?.click()}
         onDragOver={(e) => {
           e.preventDefault();
           if (!disabled) setDrag(true);
@@ -116,7 +115,7 @@ export function FileDropzone({
           <>
             <img src={value} alt="" className="w-full h-full object-cover" />
             {!disabled && (
-              <div className="absolute top-2 right-2 flex gap-1">
+              <div className="absolute z-10 top-2 right-2 flex gap-1">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -155,6 +154,11 @@ export function FileDropzone({
               {busy ? 'Обработка…' : disabled ? 'Изображение отсутствует' : 'Перетащите или нажмите'}
             </span>
           </div>
+        )}
+        {!disabled && (
+          <button type="button" className="absolute inset-0 w-full h-full rounded focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime-primary"
+            aria-label={label ? 'Выбрать файл · ' + label : 'Выбрать изображение'}
+            onClick={() => inputRef.current?.click()} />
         )}
       </div>
       <input

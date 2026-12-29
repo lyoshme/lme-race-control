@@ -8,6 +8,8 @@ import type {
   ScoringSystem,
   Season,
   SeasonAward,
+  RaceRound,
+  RaceSession,
   Stage,
   StageResultRow,
   Standings,
@@ -19,6 +21,8 @@ import type {
   ScoringSystemRow,
   SeasonRow,
   SeasonAwardRow,
+  RaceRoundRow,
+  RaceSessionRow,
   StageRow,
   StandingsRow,
   TeamRow,
@@ -91,6 +95,7 @@ export function rowToSeason(r: SeasonRow): Season {
     finishedAt: r.finished_at ? new Date(r.finished_at).getTime() : null,
     createdAt: new Date(r.created_at).getTime(),
     hasAwards: r.has_awards ?? false,
+    stageFormat: r.stage_format ?? 'legacy',
   };
 }
 
@@ -276,5 +281,23 @@ export function rowToStage(r: StageRow): Stage {
     participantIds: r.participant_ids ?? [],
     results: (r.results ?? []) as StageResultRow[],
     createdAt: new Date(r.created_at).getTime(),
+    sessionId: r.session_id ?? undefined,
+    awardsPoints: r.awards_points ?? true,
+    gridQualifyingId: r.grid_qualifying_id ?? undefined,
+    fastestLapMs: r.fastest_lap_ms ?? undefined,
+  };
+}
+
+export function rowToRaceRound(r: RaceRoundRow): RaceRound {
+  return {
+    id: r.id, name: r.name, track: r.track, country: r.country,
+    startsOn: r.starts_on, endsOn: r.ends_on ?? '', cover: r.cover_url ?? '',
+  };
+}
+
+export function rowToRaceSession(r: RaceSessionRow): RaceSession {
+  return {
+    id: r.id, roundId: r.round_id, name: r.name, type: r.type, date: r.session_date,
+    order: r.sort_order, showLapTimes: r.show_lap_times, revision: r.updated_at,
   };
 }

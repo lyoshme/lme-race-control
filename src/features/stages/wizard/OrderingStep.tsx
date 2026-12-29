@@ -18,6 +18,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Flag, Zap, Trophy } from 'lucide-react';
+import { useReducedMotion } from 'framer-motion';
 import { Avatar } from '@/components/ui/Avatar';
 import { CountryFlag } from '@/components/ui/CountryFlag';
 import { calcResultPoints } from '@/lib/standingsCalc';
@@ -32,7 +33,9 @@ interface Props {
   setPoleId: (id: string | null) => void;
   fastestLapId: string | null;
   setFastestLapId: (id: string | null) => void;
-  scoring: ScoringSystem;
+  scoring: ScoringSystem | null;
+  session?: boolean;
+  allowFastestLap?: boolean;
 }
 
 export function OrderingStep({
@@ -45,8 +48,11 @@ export function OrderingStep({
   fastestLapId,
   setFastestLapId,
   scoring,
+  session = false,
+  allowFastestLap = true,
 }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null);
+  const reducedMotion = useReducedMotion();
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -72,13 +78,13 @@ export function OrderingStep({
     <div className="flex flex-col gap-3">
       <div className="bg-ink-card border border-ink-border rounded p-3 flex items-start gap-2 text-xs text-text-secondary">
         <GripVertical size={14} className="shrink-0 mt-0.5 text-lime-primary" />
-        <span>
+        {session ? <span>Перетащите пилотов за ручку, чтобы задать порядок в протоколе.</span> : <span>
           Перетаскивайте пилотов для расстановки финишных позиций.
           Слева — кнопки <Flag size={11} className="inline -mt-0.5 text-lime-primary" />{' '}
           для pole position и{' '}
           <Zap size={11} className="inline -mt-0.5 text-lime-primary" /> для fastest lap
           (по одному на этап).
-        </span>
+        </span>}
       </div>
 
       <DndContext
@@ -108,15 +114,17 @@ export function OrderingStep({
                   points={points}
                   pole={pole}
                   fl={fl}
-                  onTogglePole={() => setPoleId(pole ? null : id)}
-                  onToggleFL={() => setFastestLapId(fl ? null : id)}
+                  onTogglePole={scoring ? () => setPoleId(pole ? null : id) : undefined}
+                  onToggleFL={allowFastestLap ? () => setFastestLapId(fl ? null : id) : undefined}
+                  session={session}
+                  showPoints={!!scoring}
                 />
               );
             })}
           </div>
         </SortableContext>
         {/* Стандартная drop-анимация dnd-kit: отпущенная строка доезжает до своей позиции */}
-        <DragOverlay dropAnimation={{ duration: 220, easing: 'cubic-bezier(0.25, 1, 0.5, 1)' }}>
+        <DragOverlay dropAnimation={reducedMotion ? null : { duration: 220, easing: 'cubic-bezier(0.25, 1, 0.5, 1)' }}>
           {activeDriver ? (
             <div className="bg-ink-elevated border border-lime-primary rounded shadow-2xl px-3 py-2 flex items-center gap-2">
               <GripVertical size={14} className="text-lime-primary" />
@@ -146,6 +154,8 @@ function SortableRow({
   fl,
   onTogglePole,
   onToggleFL,
+  session,
+  showPoints,
 }: {
   id: string;
   position: number;
@@ -154,8 +164,10 @@ function SortableRow({
   points: number;
   pole: boolean;
   fl: boolean;
-  onTogglePole: () => void;
-  onToggleFL: () => void;
+  onTogglePole?: () => void;
+  onToggleFL?: () => void;
+  session: boolean;
+  showPoints: boolean;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id });
@@ -167,26 +179,27 @@ function SortableRow({
   };
 
   const isTop3 = position <= 3;
+  const dragProps = { ...attributes, ...listeners, 'aria-label': `Переместить ${driver.firstName} ${driver.lastName}` };
 
   return (
     <div
       ref={setNodeRef}
       style={style}
-      {...listeners}
-      {...attributes}
-      aria-label={`Переместить: ${driver.firstName} ${driver.lastName}`}
+      {...(!session ? dragProps : {})}
       className={[
         // Вся строка — зона захвата (grip остаётся визуальной подсказкой)
         'flex items-center gap-2 px-2 py-2 rounded border transition',
-        'touch-none cursor-grab active:cursor-grabbing',
+        !session && 'touch-none cursor-grab active:cursor-grabbing',
         isTop3
           ? 'bg-lime-primary/5 border-lime-primary/30'
           : 'bg-ink-card border-ink-border',
       ].join(' ')}
     >
-      <span className="p-1 text-text-muted" aria-hidden="true">
-        <GripVertical size={14} />
-      </span>
+      {session ? (
+        <button type="button" className="shrink-0 p-2 min-h-11 touch-none cursor-grab text-text-muted" {...dragProps}>
+          <GripVertical size={14} />
+        </button>
+      ) : <span className="p-1 text-text-muted" aria-hidden="true"><GripVertical size={14} /></span>}
       <span
         className={[
           'tabular font-bold w-8 text-center',
@@ -212,13 +225,14 @@ function SortableRow({
           {team && <span className="truncate">{team.name}</span>}
         </div>
       </div>
-      <button
+      {onTogglePole && <button
         type="button"
         onClick={onTogglePole}
         onPointerDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
         title="Pole position"
         aria-label={`Pole position для ${driver.firstName} ${driver.lastName}`}
+        aria-pressed={pole}
         className={[
           'p-1.5 rounded border transition',
           pole
@@ -227,14 +241,15 @@ function SortableRow({
         ].join(' ')}
       >
         <Flag size={13} />
-      </button>
-      <button
+      </button>}
+      {onToggleFL && <button
         type="button"
         onClick={onToggleFL}
         onPointerDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
-        title="Fastest lap"
-        aria-label={`Fastest lap для ${driver.firstName} ${driver.lastName}`}
+        title={session ? 'Лучший круг' : 'Fastest lap'}
+        aria-label={`Лучший круг — ${driver.firstName} ${driver.lastName}`}
+        aria-pressed={fl}
         className={[
           'p-1.5 rounded border transition',
           fl
@@ -243,16 +258,16 @@ function SortableRow({
         ].join(' ')}
       >
         <Zap size={13} />
-      </button>
-      <span
+      </button>}
+      {showPoints && <span
         className={[
           'tabular font-bold w-10 text-right text-sm',
           points > 0 ? 'text-lime-primary' : 'text-text-muted',
         ].join(' ')}
       >
         {points > 0 ? `+${points}` : '0'}
-      </span>
-      {position === 1 && (
+      </span>}
+      {position === 1 && (!session || !!onToggleFL) && (
         <Trophy size={14} className="text-lime-primary shrink-0" />
       )}
     </div>

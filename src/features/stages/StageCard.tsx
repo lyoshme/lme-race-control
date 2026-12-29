@@ -4,7 +4,8 @@ import { Calendar, Flag, MapPin, Trash2, Users, ChevronDown } from 'lucide-react
 import { Avatar } from '@/components/ui/Avatar';
 import { CountryFlag } from '@/components/ui/CountryFlag';
 import { getPodium } from '@/lib/standingsCalc';
-import type { Driver, Stage, StageType, Team } from '@/types';
+import { STAGE_TYPE_LABELS } from '@/types';
+import type { Driver, Stage, Team } from '@/types';
 
 interface Props {
   stage: Stage;
@@ -14,12 +15,6 @@ interface Props {
   onDelete?: () => void;
   onShowDetails?: () => void;
 }
-
-const TYPE_LABELS: Record<StageType, string> = {
-  race: 'Гонка',
-  qualifying: 'Квалификация',
-  sprint: 'Спринт',
-};
 
 const PODIUM_CLASS = ['podium-gold', 'podium-silver', 'podium-bronze'];
 
@@ -45,7 +40,7 @@ export function StageCard({ stage, drivers, teams, showDelete, onDelete, onShowD
               <MapPin size={11} /> {stage.track}
             </span>
             <span className="flex items-center gap-1">
-              <Flag size={11} /> {TYPE_LABELS[stage.type]}
+              <Flag size={11} /> {STAGE_TYPE_LABELS[stage.type]}
             </span>
             <span className="flex items-center gap-1">
               <Users size={11} />

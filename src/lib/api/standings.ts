@@ -25,8 +25,8 @@ export async function initialize(
   if (error) throw error;
 }
 
-export async function reset(standings: Standings): Promise<void> {
-  const { error } = await supabase.rpc('reset_standings', {
+export async function reset(standings: Standings, grouped = false): Promise<void> {
+  const { error } = await supabase.rpc(grouped ? 'reset_session_standings' : 'reset_standings', {
     p_champ: standings.championshipId,
     p_season: standings.seasonId,
     p_generation: standings.generation,

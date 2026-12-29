@@ -10,6 +10,7 @@ import * as api from '@/lib/api';
 import { localRaceDate } from '@/lib/raceDate';
 import { uuid } from '@/lib/id';
 import { buildStageResults } from '@/lib/standingsCalc';
+import { STAGE_TYPE_LABELS as TYPE_LABELS } from '@/types';
 import type {
   Driver,
   ScoringSystem,
@@ -67,12 +68,6 @@ const STEP_TITLES: Record<Step, string> = {
   2: 'Участники',
   3: 'Расстановка по местам',
   4: 'Подтверждение',
-};
-
-const TYPE_LABELS: Record<StageType, string> = {
-  race: 'Гонка',
-  qualifying: 'Квалификация',
-  sprint: 'Спринт',
 };
 
 export function StageWizardModal({ open, ...props }: Props) {

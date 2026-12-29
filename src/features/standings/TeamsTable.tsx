@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { Avatar } from '@/components/ui/Avatar';
 import type { Driver, Stage, Standings, Team } from '@/types';
+import { isRaceSession } from '@/types';
 
 interface Props {
   teams: Team[];
@@ -16,6 +17,7 @@ export function TeamsTable({ teams, drivers, standings, stages = [] }: Props) {
     if (stages.length === 0) return Infinity;
     let best = Infinity;
     for (const stage of stages) {
+      if (stage.sessionId && !isRaceSession(stage.type)) continue;
       for (const res of stage.results) {
         if (res.teamId === teamId && res.countsForTeam !== false && res.position < best) {
           best = res.position;

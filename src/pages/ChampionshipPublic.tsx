@@ -21,6 +21,8 @@ import { DISCIPLINE_LABELS } from '@/types';
 import { DriversTable } from '@/features/standings/DriversTable';
 import { TeamsTable } from '@/features/standings/TeamsTable';
 import { StagesHistoryTab } from '@/features/stages/StagesHistoryTab';
+import { RaceProgram } from '@/features/stages/RaceProgram';
+import { useRaceProgram } from '@/features/stages/useRaceProgram';
 import { AwardsSection } from '@/features/awards/AwardsSection';
 import { CountryFlag } from '@/components/ui/CountryFlag';
 
@@ -61,6 +63,10 @@ export function ChampionshipPublic({ championshipId, tab }: Props) {
   // Выбор сезона переживает переходы (профиль пилота → назад) и перезагрузку:
   // сохраняется только явный выбор пользователя (см. hooks/seasonMemory).
   const [seasonId, setSeasonId] = usePersistedSeason(championshipId, seasonsQ.data);
+  const selectedSeason = seasonsQ.data?.find((s) => s.id === seasonId) ?? null;
+  const grouped = selectedSeason?.stageFormat === 'sessions';
+  const needsProgram = grouped && (tab === 'overview' || tab === 'stages');
+  const programQ = useRaceProgram(championshipId, seasonId, needsProgram);
 
   const teamsFetcher = useCallback(
     () => seasonId ? api.teams.list(championshipId, seasonId) : Promise.resolve([]),
@@ -167,8 +173,7 @@ export function ChampionshipPublic({ championshipId, tab }: Props) {
       : DISCIPLINE_LABELS[championship.discipline];
 
   const initialized = standings?.initialized;
-  const selectedSeason = seasonsQ.data?.find((s) => s.id === seasonId) ?? null;
-  const seasonQueries = [seasonsQ, teamsQ, driversQ, standingsQ, stagesQ];
+  const seasonQueries = [seasonsQ, teamsQ, driversQ, standingsQ, stagesQ, ...(needsProgram ? [programQ] : [])];
   const seasonDataLoading = seasonQueries.some((query) => query.loading);
   const seasonDataError = seasonQueries.some((query) => query.error);
 
@@ -282,7 +287,7 @@ export function ChampionshipPublic({ championshipId, tab }: Props) {
                   championship={championship}
                   teamsCount={teams.length}
                   driversCount={drivers.length}
-                  stagesCount={stages.length}
+                  stagesCount={grouped ? programQ.data?.rounds.length ?? 0 : stages.length}
                 />
               )}
               {tab === 'drivers' && (
@@ -302,9 +307,9 @@ export function ChampionshipPublic({ championshipId, tab }: Props) {
               {tab === 'participants' && (
                 <ParticipantsTab teams={teams} drivers={drivers} />
               )}
-              {tab === 'stages' && (
-                <StagesHistoryTab stages={stages} drivers={drivers} teams={teams} />
-              )}
+              {tab === 'stages' && (grouped && programQ.data
+                ? <RaceProgram key={seasonId} {...programQ.data} results={stages} drivers={drivers} teams={teams} />
+                : <StagesHistoryTab key={seasonId} stages={stages} drivers={drivers} teams={teams} />)}
               {tab === 'awards' &&
                 (selectedSeason?.hasAwards ? (
                   <AwardsSection

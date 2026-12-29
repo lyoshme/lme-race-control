@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LMERC · Кубок Северного кольца · Макет</title>
+<link rel="stylesheet" href="protocol.css">
+<header>
+  <div class="wrap bar">
+    <button class="logo" id="home" aria-label="LMERC, к чемпионатам">LMERC</button>
+    <span>Макет · тестовые данные</span>
+    <button id="theme" type="button">Светлая тема</button>
+  </div>
+</header>
+<main class="wrap">
+  <section id="catalog">
+    <div class="intro"><h1 tabindex="-1">Чемпионаты</h1><button class="primary" id="create">Создать чемпионат</button></div>
+    <div class="series">
+      <div><h2>Кубок Северного кольца</h2><p>GT3 · Сезон 2026 · Игора Драйв</p></div>
+      <div class="bar"><button id="watch">Результаты</button><button id="manage">Управление</button></div>
+    </div>
+    <div class="opening">
+      <img src="../../public/hero-poster.jpg" alt="">
+      <section>
+        <p>Гонка · 7 июня 2026</p>
+        <h2>Кубок открытия</h2>
+        <div class="legend"><span>Подиум</span><span>Очки</span></div>
+        <ol id="podium"></ol>
+        <button id="protocol">Весь протокол</button>
+      </section>
+    </div>
+    <div id="draft" hidden><h2></h2><p>Черновик макета · виден только вам</p></div>
+  </section>
+  <div id="event" hidden>
+  <button id="return">Все чемпионаты</button>
+  <div class="intro">
+    <div><h1>Кубок Северного кольца</h1><p>Сезон 2026 · GT3 · Игора Драйв · 7 июня</p></div>
+    <button id="edit" class="primary">Внести результаты</button>
+  </div>
+  <nav aria-label="Зачёты и результаты">
+    <button data-view="drivers" aria-pressed="true">Пилоты</button>
+    <button data-view="teams" aria-pressed="false">Команды</button>
+    <button data-view="race" aria-pressed="false">Этап</button>
+  </nav>
+  <section aria-labelledby="heading">
+    <div class="title"><h2 id="heading" tabindex="-1"></h2><span id="count"></span></div>
+    <p id="hint"></p>
+    <div id="board"></div>
+    <div id="actions"></div>
+    <div id="notice" class="bar" role="status"></div>
+  </section>
+  </div>
+  <footer>
+    <p>Демонстрация одного этапа. Все изменения остаются в этой вкладке до перезагрузки.</p>
+    <button id="reset">Сбросить пример</button>
+  </footer>
+  <p role="status" id="status" class="sr"></p>
+</main>
+<dialog id="new" aria-labelledby="createTitle">
+  <form id="form">
+    <h2 id="createTitle">Новый чемпионат</h2>
+    <p>Пробный черновик останется в этой вкладке.</p>
+    <label for="title">Название</label>
+    <input id="title" type="text" required pattern=".*\S.*" autofocus maxlength="100">
+    <div class="bar"><button type="button" id="cancel">Отмена</button><button class="primary">Создать черновик</button></div>
+  </form>
+</dialog>
+<dialog id="picker" aria-labelledby="bonus">
+  <h2 id="bonus"></h2>
+  <label for="search">Фамилия или номер</label>
+  <input id="search" type="search" autofocus>
+  <button id="clear">Снять бонус</button>
+  <div id="matches"></div>
+  <button id="close">Закрыть</button>
+</dialog>
+<script src="protocol.js"></script>
+</html>

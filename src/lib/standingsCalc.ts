@@ -4,11 +4,12 @@ import type { ScoringSystem, Stage, StageResultRow } from '@/types';
  * Подсчёт очков за позицию + бонусы pole/fastestLap.
  */
 export function calcResultPoints(
-  scoring: ScoringSystem,
+  scoring: ScoringSystem | null,
   position: number,
   pole: boolean,
   fastestLap: boolean,
 ): number {
+  if (!scoring) return 0;
   const base = scoring.points[position - 1] ?? 0;
   return (
     base +
@@ -26,7 +27,7 @@ export function calcResultPoints(
  * apply/revert-функции удалены, накопление ошибок невозможно.
  */
 export function buildStageResults(args: {
-  scoring: ScoringSystem;
+  scoring: ScoringSystem | null;
   orderedDriverIds: string[];
   poleDriverId: string | null;
   fastestLapDriverId: string | null;

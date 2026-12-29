@@ -2,6 +2,8 @@
 -- psql -v ON_ERROR_STOP=1 -f supabase/checks/season_scoring.sql
 begin;
 set local plpgsql.check_asserts = on;
+-- Exercise the legacy write path. The default is restored by the final rollback.
+alter table public.seasons alter column stage_format set default 'legacy';
 
 do $$
 declare

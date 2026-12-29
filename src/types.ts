@@ -38,6 +38,7 @@ export interface Season {
   createdAt: number;
   /** Публичная вкладка «Награды» включена (см. миграцию 0070). */
   hasAwards: boolean;
+  stageFormat: 'legacy' | 'sessions';
 }
 
 export type AwardKind = 'driver' | 'team';
@@ -74,7 +75,7 @@ export interface Driver {
   photo: string; // base64 или ''
 }
 
-export type StageType = 'race' | 'qualifying' | 'sprint';
+export type StageType = 'race' | 'qualifying' | 'sprint' | 'practice';
 
 export interface ScoringSystem {
   id: string;
@@ -119,6 +120,7 @@ export interface StageResultRow {
   points: number;
   pole?: boolean;
   fastestLap?: boolean;
+  startPosition?: number;
 }
 
 export interface Stage {
@@ -133,6 +135,35 @@ export interface Stage {
   participantIds: string[];
   results: StageResultRow[];
   createdAt: number;
+  sessionId?: string;
+  awardsPoints?: boolean;
+  gridQualifyingId?: string;
+  fastestLapMs?: number;
+}
+
+export interface RaceRound {
+  id: string;
+  name: string;
+  track: string;
+  country: string;
+  startsOn: string;
+  endsOn: string;
+  cover: string;
+}
+
+export interface RaceSession {
+  id: string;
+  roundId: string;
+  name: string;
+  type: StageType;
+  date: string;
+  order: number;
+  showLapTimes: boolean;
+  revision: string;
+}
+
+export function isRaceSession(type: StageType): boolean {
+  return type === 'race' || type === 'sprint';
 }
 
 export interface ChampionshipEditor {
@@ -190,6 +221,7 @@ export const STAGE_TYPE_LABELS: Record<StageType, string> = {
   race: 'Гонка',
   qualifying: 'Квалификация',
   sprint: 'Спринт',
+  practice: 'Тренировка',
 };
 
 export const AWARD_KIND_LABELS: Record<AwardKind, string> = {

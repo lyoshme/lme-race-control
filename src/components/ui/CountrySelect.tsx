@@ -28,6 +28,7 @@ export function CountrySelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -49,14 +50,9 @@ export function CountrySelect({
         setOpen(false);
       }
     }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
-    }
     document.addEventListener('mousedown', onClick);
-    document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('mousedown', onClick);
-      document.removeEventListener('keydown', onKey);
     };
   }, [open]);
 
@@ -79,6 +75,7 @@ export function CountrySelect({
   function pick(code: string) {
     onChange(code);
     setOpen(false);
+    triggerRef.current?.focus();
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
@@ -97,9 +94,17 @@ export function CountrySelect({
 
   return (
     <FieldShell label={label} required={required} error={error}>
-      <div ref={rootRef} className="relative">
+      <div ref={rootRef} className="relative" onKeyDown={(e) => {
+        if (open && e.key === 'Escape') {
+          e.stopPropagation();
+          setOpen(false);
+          triggerRef.current?.focus();
+        }
+      }}>
         <button
+          ref={triggerRef}
           type="button"
+          aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
           className={[
             'w-full bg-ink-surface border rounded px-3 py-2 text-sm text-left flex items-center gap-2 transition focus:outline-none',

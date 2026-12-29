@@ -18,9 +18,10 @@ interface Props {
   seasonId: string;
   seasonName: string;
   permissions?: EditorPermissions;
+  grouped?: boolean;
 }
 
-export function StandingsInitTab({ championshipId, seasonId, seasonName, permissions }: Props) {
+export function StandingsInitTab({ championshipId, seasonId, seasonName, permissions, grouped = false }: Props) {
   const canWrite = permissions?.canManageStages ?? true;
   const toast = useToast();
 
@@ -64,6 +65,7 @@ export function StandingsInitTab({ championshipId, seasonId, seasonName, permiss
   const drivers = driversQ.data ?? [];
   const standings = standingsQ.data ?? null;
   const stages = stagesQ.data ?? [];
+  const scoringStageCount = grouped ? stages.filter((stage) => stage.awardsPoints).length : stages.length;
 
   const [teamSelection, setSelected] = useState<Set<string> | null>(null);
   const [soloSelection, setSelectedSolo] = useState<Set<string> | null>(null);
@@ -130,7 +132,7 @@ export function StandingsInitTab({ championshipId, seasonId, seasonName, permiss
   }
 
   function initialize() {
-    if (standings?.initialized || stages.length > 0) return;
+    if (standings?.initialized || scoringStageCount > 0) return;
     const teamIds = teams.filter((team) => selected.has(team.id)).map((team) => team.id);
     const driverIds = soloCandidates.filter((driver) => selectedSolo.has(driver.id)).map((driver) => driver.id);
     if (driverIds.length === 0 && !drivers.some((driver) => driver.teamId && selected.has(driver.teamId))) {
@@ -149,7 +151,7 @@ export function StandingsInitTab({ championshipId, seasonId, seasonName, permiss
     if (!resetTarget) return;
     const target = resetTarget.standings;
     setResetTarget(null);
-    void mutate(() => api.standings.reset(target), 'Таблицы сброшены', 'Не удалось сбросить таблицы');
+    void mutate(() => api.standings.reset(target, grouped), 'Таблицы сброшены', 'Не удалось сбросить таблицы');
   }
 
   if (loading) return <Skeleton className="h-48" />;
@@ -158,7 +160,7 @@ export function StandingsInitTab({ championshipId, seasonId, seasonName, permiss
       <Button variant="secondary" onClick={() => void refresh()}>Повторить загрузку</Button>
     } />;
   }
-  if (!standings?.initialized && stages.length > 0) {
+  if (!standings?.initialized && scoringStageCount > 0) {
     return <EmptyState
       icon={<AlertTriangle size={36} />}
       title="В сезоне есть этапы без таблицы"
@@ -202,7 +204,7 @@ export function StandingsInitTab({ championshipId, seasonId, seasonName, permiss
             <Button
               variant="danger"
               icon={<RotateCcw size={16} />}
-              onClick={() => setResetTarget({ standings, stageCount: stages.length })}
+              onClick={() => setResetTarget({ standings, stageCount: scoringStageCount })}
               disabled={busy}
             >
               Сбросить
@@ -229,7 +231,9 @@ export function StandingsInitTab({ championshipId, seasonId, seasonName, permiss
           open={resetTarget !== null}
           title="Сбросить таблицы?"
           message={resetTarget
-            ? `В сезоне «${seasonName}» будут удалены все этапы и зачёт. Загружено этапов: ${resetTarget.stageCount}. Это действие необратимо.`
+            ? grouped
+              ? `В сезоне «${seasonName}» будут удалены зачёт и зачётные протоколы (${resetTarget.stageCount}). Программа этапов и результаты сессий без очков сохранятся.`
+              : `В сезоне «${seasonName}» будут удалены все этапы и зачёт. Загружено этапов: ${resetTarget.stageCount}. Это действие необратимо.`
             : ''}
           destructive
           confirmLabel="Сбросить"

@@ -3,7 +3,7 @@
  * Можно регенерировать через `supabase gen types typescript`, но для MVP
  * держим вручную.
  */
-import type { Discipline, AwardKind, StageType } from '@/types';
+import type { Discipline, AwardKind, StageType, StageResultRow, Season } from '@/types';
 
 export type ChampStatus = 'pending' | 'approved' | 'rejected';
 export type ChampLifecycle = 'active' | 'finished';
@@ -41,6 +41,7 @@ export interface SeasonRow {
   name: string;
   is_active: boolean;
   has_awards: boolean;
+  stage_format: Season['stageFormat'];
   finished_at: string | null;
   created_at: string;
 }
@@ -112,16 +113,42 @@ export interface StageRow {
   type: StageType;
   scoring_id: string | null;
   participant_ids: string[];
-  results: Array<{
-    driverId: string;
-    teamId: string | null;
-    countsForTeam?: boolean;
-    position: number;
-    points: number;
-    pole?: boolean;
-    fastestLap?: boolean;
-  }>;
+  results: StageResultRow[];
   created_at: string;
+  session_id: string | null;
+  awards_points: boolean;
+  grid_qualifying_id: string | null;
+  fastest_lap_ms: number | null;
+}
+
+export interface RaceRoundRow {
+  id: string;
+  championship_id: string;
+  season_id: string;
+  name: string;
+  track: string;
+  country: string;
+  starts_on: string;
+  ends_on: string | null;
+  cover_url: string | null;
+}
+
+export interface RaceSessionRow {
+  id: string;
+  round_id: string;
+  championship_id: string;
+  season_id: string;
+  name: string;
+  type: StageType;
+  session_date: string;
+  sort_order: number;
+  show_lap_times: boolean;
+  updated_at: string;
+}
+
+export interface SessionLapTimesRow {
+  stage_id: string;
+  times: Record<string, number>;
 }
 
 export interface ChampionshipEditorRow {
@@ -209,6 +236,9 @@ export interface Database {
         };
         Update: Partial<StageRow>;
       };
+      race_rounds: { Row: RaceRoundRow; Insert: never; Update: never };
+      race_sessions: { Row: RaceSessionRow; Insert: never; Update: never };
+      session_lap_times: { Row: SessionLapTimesRow; Insert: never; Update: never };
       championship_editors: {
         Row: ChampionshipEditorRow;
         Insert: Partial<ChampionshipEditorRow> & { championship_id: string; user_id: string };

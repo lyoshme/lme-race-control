@@ -11,14 +11,17 @@ import type { Driver, Stage, Standings, Team } from '@/types';
 import type { EditorPermissions } from '@/types';
 import { StageWizardModal } from './StageWizardModal';
 import { StageCard } from './StageCard';
+import { RaceProgram } from './RaceProgram';
+import { useRaceProgram } from './useRaceProgram';
 
 interface Props {
   championshipId: string;
   seasonId: string;
   permissions?: EditorPermissions;
+  grouped?: boolean;
 }
 
-export function StagesTab({ championshipId, seasonId, permissions }: Props) {
+export function StagesTab({ championshipId, seasonId, permissions, grouped = false }: Props) {
   const canWrite = permissions?.canManageStages ?? true;
   const toast = useToast();
 
@@ -64,6 +67,15 @@ export function StagesTab({ championshipId, seasonId, permissions }: Props) {
   const drivers = driversQ.data ?? [];
   const teams = teamsQ.data ?? [];
   const standings = standingsQ.data ?? null;
+  const programQ = useRaceProgram(championshipId, seasonId, grouped);
+  const loadScorings = grouped && canWrite;
+  const scoringFetcher = useCallback(
+    () => loadScorings ? api.scoring.list(championshipId, seasonId) : Promise.resolve([]),
+    [championshipId, seasonId, loadScorings],
+  );
+  const scoringQ = useSupabaseQuery(scoringFetcher, loadScorings ? [
+    { table: 'scoring_systems', filter: childFilter, includeDeletes: true },
+  ] : [], [championshipId, seasonId, loadScorings]);
 
   const [wizardOpen, setWizardOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<Stage | null>(null);
@@ -84,7 +96,7 @@ export function StagesTab({ championshipId, seasonId, permissions }: Props) {
     }
   }
 
-  const queries = [stagesQ, driversQ, teamsQ, standingsQ];
+  const queries = [stagesQ, driversQ, teamsQ, standingsQ, ...(grouped ? [programQ, scoringQ] : [])];
   if (queries.some((query) => query.loading)) return <Skeleton className="h-48" />;
   if (queries.some((query) => query.error)) {
     return <EmptyState title="Не удалось загрузить этапы" action={
@@ -92,6 +104,16 @@ export function StagesTab({ championshipId, seasonId, permissions }: Props) {
         Повторить загрузку
       </Button>
     } />;
+  }
+
+  if (grouped && programQ.data) {
+    return <RaceProgram {...programQ.data} results={stages} drivers={drivers} teams={teams}
+      management={canWrite ? {
+        scope: { championshipId, seasonId },
+        scorings: scoringQ.data ?? [],
+        standings,
+        refresh: () => Promise.all([programQ.refresh(), refreshResults()]),
+      } : undefined} />;
   }
 
   if (!standings?.initialized) {

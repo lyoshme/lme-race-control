@@ -1,9 +1,15 @@
+import { useCallback } from 'react';
 import { formatRaceDate } from '@/lib/raceDate';
+import { formatLapTime } from '@/lib/lapTime';
+import { getLapTimes } from '@/lib/api/raceProgram';
+import { useSupabaseQuery } from '@/hooks/useSupabaseQuery';
 import { Calendar, Flag, MapPin, Users, Zap } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Avatar } from '@/components/ui/Avatar';
 import { CountryFlag } from '@/components/ui/CountryFlag';
-import type { Driver, Stage, StageType, Team } from '@/types';
+import { Button } from '@/components/ui/Button';
+import { isRaceSession, STAGE_TYPE_LABELS } from '@/types';
+import type { Driver, Stage, Team } from '@/types';
 
 interface Props {
   open: boolean;
@@ -11,20 +17,34 @@ interface Props {
   stage: Stage;
   drivers: Driver[];
   teams: Team[];
+  showLapTimes?: boolean;
+  lapTimesHidden?: boolean;
 }
 
-const TYPE_LABELS: Record<StageType, string> = {
-  race: 'Гонка',
-  qualifying: 'Квалификация',
-  sprint: 'Спринт',
-};
+function positionChange(start: number, finish: number) {
+  const delta = start - finish;
+  const label = delta > 0 ? 'Выиграно мест: ' + delta
+    : delta < 0 ? 'Потеряно мест: ' + Math.abs(delta) : 'Позиция не изменилась';
+  return <span aria-label={label} title={label}>{delta > 0 ? '+' + delta : delta < 0 ? '−' + Math.abs(delta) : '0'}</span>;
+}
 
-export function StageDetailsModal({ open, onClose, stage, drivers, teams }: Props) {
+export function StageDetailsModal({ open, onClose, stage, drivers, teams, showLapTimes = false, lapTimesHidden }: Props) {
   const driverMap = new Map(drivers.map((d) => [d.id, d]));
   const teamMap = new Map(teams.map((t) => [t.id, t]));
 
   const sorted = [...stage.results].sort((a, b) => a.position - b.position);
   const formattedDate = formatRaceDate(stage.date);
+  const timingEnabled = open && showLapTimes;
+  const timesFetcher = useCallback(
+    () => timingEnabled ? getLapTimes(stage.id) : Promise.resolve({} as Record<string, number>),
+    [stage.id, timingEnabled],
+  );
+  const timesQ = useSupabaseQuery(timesFetcher, undefined, [stage.id, timingEnabled]);
+  const showGrid = sorted.some((row) => row.startPosition != null);
+  const showPoints = stage.awardsPoints !== false;
+  const showFastestLap = !stage.sessionId || isRaceSession(stage.type);
+  const fastest = sorted.find((row) => row.fastestLap);
+  const fastestDriver = fastest && driverMap.get(fastest.driverId);
 
   return (
     <Modal open={open} onClose={onClose} title={stage.name} size="lg">
@@ -32,13 +52,25 @@ export function StageDetailsModal({ open, onClose, stage, drivers, teams }: Prop
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm bg-ink-card border border-ink-border rounded p-3">
           <Stat icon={<MapPin size={13} />} label="Трасса" value={stage.track} />
           <Stat icon={<Calendar size={13} />} label="Дата" value={formattedDate} />
-          <Stat icon={<Flag size={13} />} label="Тип" value={TYPE_LABELS[stage.type]} />
+          <Stat icon={<Flag size={13} />} label="Тип" value={STAGE_TYPE_LABELS[stage.type]} />
           <Stat
             icon={<Users size={13} />}
             label="Участников"
             value={String(stage.participantIds.length)}
           />
         </div>
+        {stage.sessionId && fastest && (
+          <div className="bg-ink-card border border-ink-border rounded p-3 text-sm">
+            <Stat icon={<Zap size={13} />} label="Лучший круг гонки"
+              value={(fastestDriver ? fastestDriver.firstName + ' ' + fastestDriver.lastName : 'Пилот удалён')
+                + (stage.fastestLapMs == null ? '' : ' · ' + formatLapTime(stage.fastestLapMs))} />
+          </div>
+        )}
+        {showLapTimes && lapTimesHidden && <p className="text-sm text-text-secondary">Время круга скрыто от зрителей.</p>}
+        {showLapTimes && timesQ.error && <div role="alert" className="flex items-center gap-2 text-sm">
+          Не удалось загрузить время круга.
+          <Button size="sm" variant="secondary" onClick={() => void timesQ.refresh()}>Повторить</Button>
+        </div>}
 
         <div className="bg-ink-card border border-ink-border rounded overflow-hidden">
           <div className="overflow-x-auto">
@@ -48,16 +80,18 @@ export function StageDetailsModal({ open, onClose, stage, drivers, teams }: Prop
                   <th className="text-left px-3 py-2 w-12">№</th>
                   <th className="text-left px-3 py-2">Пилот</th>
                   <th className="text-left px-3 py-2 hidden sm:table-cell">Команда</th>
-                  <th className="text-center px-2 py-2 w-12">Pole</th>
-                  <th className="text-center px-2 py-2 w-12">FL</th>
-                  <th className="text-right px-3 py-2 w-16 tabular">Очки</th>
+                  {showGrid && <><th className="text-right px-2 py-2">Старт</th><th className="text-right px-2 py-2">Изм. мест</th></>}
+                  {showLapTimes && <th className="text-right px-2 py-2">Время круга</th>}
+                  {showPoints && <th className="text-center px-2 py-2 w-12">{stage.sessionId ? 'Поул' : 'Pole'}</th>}
+                  {showFastestLap && !stage.sessionId && <th className="text-center px-2 py-2 w-12">FL</th>}
+                  {showPoints && <th className="text-right px-3 py-2 w-16 tabular">Очки</th>}
                 </tr>
               </thead>
               <tbody>
                 {sorted.map((r, idx) => {
                   const driver = driverMap.get(r.driverId);
                   const team = r.teamId ? teamMap.get(r.teamId) ?? null : null;
-                  const isTop3 = r.position <= 3;
+                  const isTop3 = r.position <= 3 && (!stage.sessionId || isRaceSession(stage.type));
                   return (
                     <tr
                       key={r.driverId}
@@ -111,19 +145,26 @@ export function StageDetailsModal({ open, onClose, stage, drivers, teams }: Prop
                           <span className="text-text-muted">—</span>
                         )}
                       </td>
-                      <td className="px-2 py-2 text-center">
+                      {showGrid && <>
+                        <td className="px-2 py-2 text-right tabular">{r.startPosition ?? '—'}</td>
+                        <td className="px-2 py-2 text-right tabular">{r.startPosition != null ? positionChange(r.startPosition, r.position) : '—'}</td>
+                      </>}
+                      {showLapTimes && <td className="px-2 py-2 text-right tabular whitespace-nowrap">
+                        {timesQ.loading ? '…' : formatLapTime(timesQ.data?.[r.driverId])}
+                      </td>}
+                      {showPoints && <td className="px-2 py-2 text-center">
                         {r.pole && (
                           <Flag size={12} className="inline text-lime-primary" />
                         )}
-                      </td>
-                      <td className="px-2 py-2 text-center">
+                      </td>}
+                      {showFastestLap && !stage.sessionId && <td className="px-2 py-2 text-center">
                         {r.fastestLap && (
                           <Zap size={12} className="inline text-lime-primary" />
                         )}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular font-bold">
+                      </td>}
+                      {showPoints && <td className="px-3 py-2 text-right tabular font-bold">
                         {r.points > 0 ? `+${r.points}` : '0'}
-                      </td>
+                      </td>}
                     </tr>
                   );
                 })}

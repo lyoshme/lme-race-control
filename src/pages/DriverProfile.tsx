@@ -15,6 +15,8 @@ import { useEntranceOnce } from '@/hooks/useEntranceOnce';
 import { useSupabaseQuery } from '@/hooks/useSupabaseQuery';
 import * as api from '@/lib/api';
 import type { Driver, Stage, Standings, Team } from '@/types';
+import { isRaceSession, STAGE_TYPE_LABELS } from '@/types';
+import { useRaceProgram } from '@/features/stages/useRaceProgram';
 
 /* Возврат «Назад к чемпионату» возвращает к вкладке, где пользователь был:
    вкладка запоминается при просмотре публичной страницы (см. seasonMemory). */
@@ -29,6 +31,12 @@ const PUBLIC_TAB_KEYS: PublicTab[] = [
 function rememberedPublicTab(championshipId: string): PublicTab {
   const value = readRememberedPublicTab(championshipId);
   return PUBLIC_TAB_KEYS.includes(value as PublicTab) ? (value as PublicTab) : 'overview';
+}
+
+function averagePosition(positions: number[], localized: boolean): string {
+  if (!positions.length) return '—';
+  const average = positions.reduce((sum, position) => sum + position, 0) / positions.length;
+  return localized ? average.toLocaleString('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : average.toFixed(1);
 }
 
 interface Props {
@@ -80,7 +88,15 @@ export function DriverProfile({ championshipId, driverId }: Props) {
   const teamsQ = useSupabaseQuery<Team[]>(teamsFetcher, seasonId ? [{ table: 'teams', ...scope }] : [], [championshipId, seasonId]);
   const standingsQ = useSupabaseQuery<Standings | null>(standingsFetcher, seasonId ? [{ table: 'standings', ...scope }] : [], [championshipId, seasonId]);
   const stagesQ = useSupabaseQuery<Stage[]>(stagesFetcher, seasonId ? [{ table: 'stages', ...scope }] : [], [championshipId, seasonId]);
-  const queries = driver ? [champQ, driverQ, teamsQ, standingsQ, stagesQ] : [champQ, driverQ];
+  const seasonsFetcher = useCallback(() => api.seasons.list(championshipId), [championshipId]);
+  const seasonsQ = useSupabaseQuery(seasonsFetcher, [
+    { table: 'seasons', filter: `championship_id=eq.${championshipId}`, includeDeletes: true },
+  ], [championshipId]);
+  const grouped = seasonsQ.data?.some((season) => season.id === seasonId && season.stageFormat === 'sessions') ?? false;
+  const programQ = useRaceProgram(championshipId, seasonId, grouped);
+  const queries = driver
+    ? [champQ, driverQ, teamsQ, standingsQ, stagesQ, seasonsQ, ...(grouped ? [programQ] : [])]
+    : [champQ, driverQ];
   const loading = queries.some((query) => query.loading);
 
   const championship = champQ.data;
@@ -141,10 +157,11 @@ export function DriverProfile({ championshipId, driverId }: Props) {
   const totalWins = driverPoints?.wins ?? 0;
   const totalPodiums = driverPoints?.podiums ?? 0;
 
-  const positions = driverResults.map((r) => r.result.position);
-  const avgPosition = positions.length > 0
-    ? (positions.reduce((a, b) => a + b, 0) / positions.length).toFixed(1)
-    : '—';
+  const sessions = new Map(programQ.data?.sessions.map((session) => [session.id, session]));
+  const rounds = new Map(programQ.data?.rounds.map((round) => [round.id, round]));
+  const positions = driverResults.filter(({ stage }) => !grouped || isRaceSession(stage.type)).map(({ result }) => result.position);
+  const qualifyingPositions = driverResults.filter(({ stage }) => stage.type === 'qualifying').map(({ result }) => result.position);
+  const avgPosition = averagePosition(positions, grouped);
   const bestPosition = positions.length > 0 ? Math.min(...positions) : null;
 
   return (
@@ -284,7 +301,7 @@ export function DriverProfile({ championshipId, driverId }: Props) {
         </motion.h2>
 
         <motion.div
-          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4"
+          className={`grid grid-cols-2 sm:grid-cols-3 gap-4 ${grouped ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}
           initial={entrance ? { opacity: 0, y: 20 } : false}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.4, duration: 0.4 }}
@@ -292,7 +309,8 @@ export function DriverProfile({ championshipId, driverId }: Props) {
           <StatCard label="Очки" value={String(totalPoints)} icon={<Trophy size={16} />} accent />
           <StatCard label="Победы" value={String(totalWins)} icon={<Trophy size={16} />} />
           <StatCard label="Подиумы" value={String(totalPodiums)} icon={<Medal size={16} />} />
-          <StatCard label="Средняя позиция" value={avgPosition} icon={<Target size={16} />} />
+          {grouped && <StatCard label="Среднее место в квалификации" value={averagePosition(qualifyingPositions, true)} icon={<Target size={16} />} />}
+          <StatCard label={grouped ? 'Среднее место в гонке' : 'Средняя позиция'} value={avgPosition} icon={<Target size={16} />} />
           <StatCard
             label="Лучшая позиция"
             value={bestPosition !== null ? `P${bestPosition}` : '—'}
@@ -316,7 +334,7 @@ export function DriverProfile({ championshipId, driverId }: Props) {
           <EmptyState
             icon={<Trophy size={36} />}
             title="Нет результатов"
-            description="Пилот пока не участвовал в завершённых этапах."
+            description={grouped ? 'Для пилота пока нет подтверждённых результатов сессий.' : 'Пилот пока не участвовал в завершённых этапах.'}
           />
         ) : (
           <motion.div
@@ -338,9 +356,12 @@ export function DriverProfile({ championshipId, driverId }: Props) {
               </thead>
               <tbody>
                 {driverResults.map(({ stage, result }, idx) => {
-                  const isWin = result.position === 1;
-                  const isPodium = result.position <= 3;
+                  const raceResult = !grouped || isRaceSession(stage.type);
+                  const isWin = raceResult && result.position === 1;
+                  const isPodium = raceResult && result.position <= 3;
                   const formattedDate = formatRaceDate(stage.date, 'short');
+                  const session = stage.sessionId ? sessions.get(stage.sessionId) : undefined;
+                  const round = session && rounds.get(session.roundId);
                   return (
                     <motion.tr
                       key={stage.id}
@@ -350,14 +371,15 @@ export function DriverProfile({ championshipId, driverId }: Props) {
                       className="border-b border-ink-border hover:bg-ink-surface transition-colors"
                     >
                       <td className="px-4 py-3">
-                        <div className="font-bold text-sm">{stage.name}</div>
+                        <div className="font-bold text-sm">{round?.name ?? stage.name}</div>
+                        {session && <div className="text-xs text-text-secondary">{session.name} · {STAGE_TYPE_LABELS[session.type]}</div>}
                         <div className="text-2xs text-text-muted sm:hidden">{formattedDate}</div>
                       </td>
                       <td className="px-4 py-3 text-sm text-text-secondary hidden sm:table-cell tabular">
                         {formattedDate}
                       </td>
                       <td className="px-4 py-3 text-sm text-text-secondary hidden md:table-cell">
-                        {stage.track}
+                        {round?.track ?? stage.track}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <span
@@ -370,7 +392,7 @@ export function DriverProfile({ championshipId, driverId }: Props) {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right tabular font-bold text-lime-primary">
-                        {result.points}
+                        {stage.awardsPoints === false ? '—' : result.points}
                       </td>
                       <td className="px-4 py-3 text-center hidden sm:table-cell">
                         <div className="flex items-center justify-center gap-1">

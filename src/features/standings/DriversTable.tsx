@@ -3,6 +3,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { CountryFlag } from '@/components/ui/CountryFlag';
 import { useRouter } from '@/router';
 import type { Driver, Stage, Standings, Team } from '@/types';
+import { isRaceSession } from '@/types';
 
 interface Props {
   drivers: Driver[];
@@ -22,6 +23,7 @@ export function DriversTable({ drivers, teams, standings, stages = [], champions
     if (stages.length === 0) return Infinity;
     let best = Infinity;
     for (const stage of stages) {
+      if (stage.sessionId && !isRaceSession(stage.type)) continue;
       for (const res of stage.results) {
         if (res.driverId === driverId && res.position < best) {
           best = res.position;
