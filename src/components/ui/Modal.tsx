@@ -13,6 +13,7 @@ interface Props {
    */
   onBeforeClose?: () => boolean;
   closeOnBackdrop?: boolean;
+  scaleAnimation?: boolean;
   title: string;
   children: ReactNode;
   footer?: ReactNode;
@@ -40,6 +41,7 @@ export function Modal({
   onClose,
   onBeforeClose,
   closeOnBackdrop = true,
+  scaleAnimation = true,
   title,
   children,
   footer,
@@ -135,9 +137,9 @@ export function Modal({
             aria-modal="true"
             aria-label={title}
             tabIndex={-1}
-            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            initial={{ opacity: 0, scale: scaleAnimation ? 0.95 : 1, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            exit={{ opacity: 0, scale: scaleAnimation ? 0.95 : 1, y: 10 }}
             transition={{ type: 'spring', stiffness: 400, damping: 40 }}
             className={[
               'relative bg-ink-elevated border border-ink-border rounded w-full',
@@ -148,6 +150,7 @@ export function Modal({
             <div className="flex items-center justify-between px-5 py-4 border-b border-ink-border shrink-0">
               <h2 className="text-base uppercase tracking-section font-bold">{title}</h2>
               <button
+                type="button"
                 onClick={() => requestCloseRef.current()}
                 className="text-text-secondary hover:text-text-primary transition"
                 aria-label="Закрыть"

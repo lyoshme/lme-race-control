@@ -13,6 +13,7 @@ import { StageWizardModal } from './StageWizardModal';
 import { StageCard } from './StageCard';
 import { RaceProgram } from './RaceProgram';
 import { useRaceProgram } from './useRaceProgram';
+import { useStageDeletion } from './useStageDeletion';
 
 interface Props {
   championshipId: string;
@@ -67,6 +68,7 @@ export function StagesTab({ championshipId, seasonId, permissions, grouped = fal
   const drivers = driversQ.data ?? [];
   const teams = teamsQ.data ?? [];
   const standings = standingsQ.data ?? null;
+  const deleteStage = useStageDeletion();
   const programQ = useRaceProgram(championshipId, seasonId, grouped);
   const loadScorings = grouped && canWrite;
   const scoringFetcher = useCallback(
@@ -86,11 +88,8 @@ export function StagesTab({ championshipId, seasonId, permissions, grouped = fal
 
   async function handleDelete(stage: Stage) {
     try {
-      // Удаление + откат очков — одна атомарная транзакция в БД (RPC delete_stage):
-      // клиентский откат не нужен и был бы двойным минусом.
-      await api.stages.remove(stage);
+      await deleteStage(stage, false, refreshResults);
       await refreshResults();
-      toast.success(`Этап «${stage.name}» удалён, очки откатились`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Не удалось удалить этап');
     }

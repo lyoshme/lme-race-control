@@ -301,7 +301,7 @@ export function DriverProfile({ championshipId, driverId }: Props) {
         </motion.h2>
 
         <motion.div
-          className={`grid grid-cols-2 sm:grid-cols-3 gap-4 ${grouped ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}
+          className={`grid auto-rows-fr grid-cols-2 sm:grid-cols-3 gap-4 ${grouped ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}
           initial={entrance ? { opacity: 0, y: 20 } : false}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.4, duration: 0.4 }}
@@ -437,12 +437,13 @@ function StatCard({
         accent ? 'border-lime-primary/20' : '',
       ].join(' ')}
     >
-      <span className="text-text-secondary flex items-center gap-1.5 text-2xs uppercase tracking-badge">
-        {icon} {label}
+      <span className="text-text-secondary flex items-start gap-1.5 text-2xs uppercase tracking-badge">
+        <span className="shrink-0">{icon}</span>
+        <span>{label}</span>
       </span>
       <span
         className={[
-          'text-2xl font-black tabular leading-none',
+          'mt-auto text-2xl font-black tabular leading-none',
           accent ? 'text-lime-primary' : 'text-text-primary',
         ].join(' ')}
       >

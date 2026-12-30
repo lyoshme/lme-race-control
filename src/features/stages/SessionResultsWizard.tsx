@@ -304,7 +304,7 @@ function ResultsWizard({ scope, round, session, result, qualifying, teams, drive
                 </div>}
                 <OrderingStep orderedIds={previewOrder} setOrderedIds={setOrdered} driverMap={driverMap} teamMap={teamMap}
                   poleId={poleId} setPoleId={setPoleId} fastestLapId={fastestId} setFastestLapId={selectFastest}
-                  scoring={scoring} session allowFastestLap={race} orderedByTime={orderedByTime} />
+                  scoring={scoring} session allowPole={race} allowFastestLap={race} orderedByTime={orderedByTime} />
                 {race && fastestId && (
                   <Input label="Время лучшего круга гонки" placeholder="1:23.004" value={fastestTime} onChange={(e) => setFastestTime(e.target.value)} />
                 )}

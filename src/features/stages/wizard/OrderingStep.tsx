@@ -35,6 +35,7 @@ interface Props {
   setFastestLapId: (id: string | null) => void;
   scoring: ScoringSystem | null;
   session?: boolean;
+  allowPole?: boolean;
   allowFastestLap?: boolean;
   orderedByTime?: boolean;
 }
@@ -50,6 +51,7 @@ export function OrderingStep({
   setFastestLapId,
   scoring,
   session = false,
+  allowPole = true,
   allowFastestLap = true,
   orderedByTime = false,
 }: Props) {
@@ -84,10 +86,8 @@ export function OrderingStep({
         {orderedByTime ? <span>Места определяются по лучшему кругу. Пилоты без времени идут последними.</span>
           : session ? <span>Перетащите пилотов за ручку, чтобы задать порядок в протоколе.</span> : <span>
           Перетаскивайте пилотов для расстановки финишных позиций.
-          Слева — кнопки <Flag size={11} className="inline -mt-0.5 text-lime-primary" />{' '}
-          для pole position и{' '}
-          <Zap size={11} className="inline -mt-0.5 text-lime-primary" /> для fastest lap
-          (по одному на этап).
+          {allowPole && <> Кнопка <Flag size={11} className="inline -mt-0.5 text-lime-primary" /> отмечает поул.</>}
+          {allowFastestLap && <> Кнопка <Zap size={11} className="inline -mt-0.5 text-lime-primary" /> отмечает лучший круг.</>}
         </span>}
       </div>
 
@@ -118,7 +118,7 @@ export function OrderingStep({
                   points={points}
                   pole={pole}
                   fl={fl}
-                  onTogglePole={scoring ? () => setPoleId(pole ? null : id) : undefined}
+                  onTogglePole={scoring && allowPole ? () => setPoleId(pole ? null : id) : undefined}
                   onToggleFL={allowFastestLap ? () => setFastestLapId(fl ? null : id) : undefined}
                   session={session}
                   showPoints={!!scoring}

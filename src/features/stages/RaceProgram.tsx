@@ -16,6 +16,7 @@ import type { Driver, RaceRound, RaceSession, ScoringSystem, Stage, Standings, T
 import { RaceRoundForm, RaceSessionForm } from './RaceProgramForms';
 import { SessionResultsWizard } from './SessionResultsWizard';
 import { StageDetailsModal } from './StageDetailsModal';
+import { useStageDeletion } from './useStageDeletion';
 
 interface Props {
   rounds: RaceRound[];
@@ -73,6 +74,7 @@ function RoundCover({ round }: { round: RaceRound }) {
 
 export function RaceProgram({ rounds, sessions, results, drivers, teams, management }: Props) {
   const toast = useToast();
+  const deleteStage = useStageDeletion();
   const [roundId, setRoundId] = useState<string | null>(null);
   const [roundForm, setRoundForm] = useState<'new' | 'edit' | null>(null);
   const [sessionForm, setSessionForm] = useState<string | null>(null);
@@ -110,10 +112,14 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
     if (!management || removalInProgress.current) return;
     removalInProgress.current = true;
     try {
-      await remove(management.scope, target.id, target.kind);
-      if (target.kind === 'round') closeRound();
+      if (target.kind === 'round') {
+        await deleteStage({ ...management.scope, id: target.id }, true, management.refresh);
+        closeRound();
+      } else {
+        await remove(management.scope, target.id, target.kind);
+        toast.success(target.kind === 'result' ? 'Результат отменён' : 'Сессия удалена');
+      }
       await management.refresh();
-      toast.success(target.kind === 'result' ? 'Результат отменён' : target.kind === 'round' ? 'Этап удалён' : 'Сессия удалена');
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : 'Не удалось удалить запись.');
     } finally {

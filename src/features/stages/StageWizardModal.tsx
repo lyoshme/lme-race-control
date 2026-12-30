@@ -181,7 +181,7 @@ function StageWizard({ onClose, championshipId, seasonId, draftKey }: Omit<Props
     if (orderedIds.length !== participants.size ||
         new Set(orderedIds).size !== orderedIds.length ||
         orderedIds.some((id) => !participants.has(id)) ||
-        (poleId && !participants.has(poleId)) ||
+        (type !== 'qualifying' && poleId && !participants.has(poleId)) ||
         (fastestLapId && !participants.has(fastestLapId))) {
       toast.error('Проверьте расстановку и бонусы всех участников');
       return false;
@@ -238,7 +238,7 @@ function StageWizard({ onClose, championshipId, seasonId, draftKey }: Omit<Props
           results: buildStageResults({
             scoring,
             orderedDriverIds: orderedIds,
-            poleDriverId: poleId,
+            poleDriverId: type === 'qualifying' ? null : poleId,
             fastestLapDriverId: fastestLapId,
             driverTeamMap: new Map(drivers.map((d) => [d.id, d.teamId])),
           }),
@@ -417,8 +417,9 @@ function StageWizard({ onClose, championshipId, seasonId, draftKey }: Omit<Props
               setOrderedIds={setOrderedIds}
               driverMap={driverMap}
               teamMap={teamMap}
-              poleId={poleId}
+              poleId={type === 'qualifying' ? null : poleId}
               setPoleId={setPoleId}
+              allowPole={type !== 'qualifying'}
               fastestLapId={fastestLapId}
               setFastestLapId={setFastestLapId}
               scoring={scoring}
@@ -435,7 +436,7 @@ function StageWizard({ onClose, championshipId, seasonId, draftKey }: Omit<Props
               orderedIds={orderedIds}
               driverMap={driverMap}
               teamMap={teamMap}
-              poleId={poleId}
+              poleId={type === 'qualifying' ? null : poleId}
               fastestLapId={fastestLapId}
             />
           )}

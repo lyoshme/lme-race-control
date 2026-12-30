@@ -56,6 +56,7 @@ export function ConfirmStep({
   }, [orderedIds, driverMap, teamMap, poleId, fastestLapId, scoring]);
 
   const totalPoints = rows.reduce((s, r) => s + r.points, 0);
+  const showPole = scoring && (type !== 'qualifying' || !!poleId);
   const formattedDate = formatRaceDate(date);
 
   return (
@@ -91,7 +92,7 @@ export function ConfirmStep({
                 <th className="text-left px-3 py-2 hidden sm:table-cell">Команда</th>
                 {startPositions && <th className="px-2 py-2 text-right">Старт</th>}
                 {lapTimes && <th className="px-2 py-2 text-right">Время круга</th>}
-                {scoring && <th className="text-center px-2 py-2 w-12">{session ? 'Поул' : 'Pole'}</th>}
+                {showPole && <th className="text-center px-2 py-2 w-12">{session ? 'Поул' : 'Pole'}</th>}
                 {(!session || isRaceSession(type)) && <th className="text-center px-2 py-2 w-12">{session ? 'Лучший круг' : 'FL'}</th>}
                 {scoring && <th className="text-right px-3 py-2 w-16 tabular">Очки</th>}
               </tr>
@@ -141,7 +142,7 @@ export function ConfirmStep({
                     </td>
                     {startPositions && <td className="px-2 py-2 text-right tabular">{startPositions[r.id] ?? '—'}</td>}
                     {lapTimes && <td className="px-2 py-2 text-right tabular">{formatLapTime(lapTimes[r.id])}</td>}
-                    {scoring && <td className="px-2 py-2 text-center">
+                    {showPole && <td className="px-2 py-2 text-center">
                       {r.pole && <Flag size={12} className="inline text-lime-primary" />}
                     </td>}
                     {(!session || isRaceSession(type)) && <td className="px-2 py-2 text-center tabular">

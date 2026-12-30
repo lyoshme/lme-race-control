@@ -42,6 +42,7 @@ export function StageDetailsModal({ open, onClose, stage, drivers, teams, showLa
   const timesQ = useSupabaseQuery(timesFetcher, undefined, [stage.id, timingEnabled]);
   const showGrid = sorted.some((row) => row.startPosition != null);
   const showPoints = stage.awardsPoints !== false;
+  const showPole = showPoints && (stage.type !== 'qualifying' || sorted.some((row) => row.pole));
   const showFastestLap = !stage.sessionId || isRaceSession(stage.type);
   const fastest = sorted.find((row) => row.fastestLap);
   const fastestDriver = fastest && driverMap.get(fastest.driverId);
@@ -82,7 +83,7 @@ export function StageDetailsModal({ open, onClose, stage, drivers, teams, showLa
                   <th className="text-left px-3 py-2 hidden sm:table-cell">Команда</th>
                   {showGrid && <><th className="text-right px-2 py-2">Старт</th><th className="text-right px-2 py-2">Изм. мест</th></>}
                   {showLapTimes && <th className="text-right px-2 py-2">Время круга</th>}
-                  {showPoints && <th className="text-center px-2 py-2 w-12">{stage.sessionId ? 'Поул' : 'Pole'}</th>}
+                  {showPole && <th className="text-center px-2 py-2 w-12">{stage.sessionId ? 'Поул' : 'Pole'}</th>}
                   {showFastestLap && !stage.sessionId && <th className="text-center px-2 py-2 w-12">FL</th>}
                   {showPoints && <th className="text-right px-3 py-2 w-16 tabular">Очки</th>}
                 </tr>
@@ -152,7 +153,7 @@ export function StageDetailsModal({ open, onClose, stage, drivers, teams, showLa
                       {showLapTimes && <td className="px-2 py-2 text-right tabular whitespace-nowrap">
                         {timesQ.loading ? '…' : formatLapTime(timesQ.data?.[r.driverId])}
                       </td>}
-                      {showPoints && <td className="px-2 py-2 text-center">
+                      {showPole && <td className="px-2 py-2 text-center">
                         {r.pole && (
                           <Flag size={12} className="inline text-lime-primary" />
                         )}

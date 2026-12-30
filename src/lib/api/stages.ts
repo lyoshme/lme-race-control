@@ -43,15 +43,22 @@ export async function confirm(
 }
 
 /**
- * Удаляет этап и откатывает его очки из standings в ОДНОЙ транзакции БД
- * (RPC delete_stage). Идемпотентно: повторное удаление несуществующего этапа
- * не является ошибкой — двойной откат очков невозможен.
+ * Удаляет этап и возвращает идентификатор для восстановления протоколов и очков.
  */
-export async function remove(stage: Pick<Stage, 'id' | 'championshipId' | 'seasonId'>): Promise<void> {
-  const { error } = await supabase.rpc('delete_stage', {
+export async function remove(stage: Pick<Stage, 'id' | 'championshipId' | 'seasonId'>, grouped: boolean): Promise<string | null> {
+  const { data, error } = await supabase.rpc('delete_stage_with_undo', {
     p_champ: stage.championshipId,
     p_season: stage.seasonId,
     p_stage: stage.id,
+    p_grouped: grouped,
   } as never);
-  if (error) throw error;
+  if (error) throw new Error(error.message);
+  return data as string | null;
+}
+
+export async function undoRemove(championshipId: string, seasonId: string, undoId: string): Promise<void> {
+  const { error } = await supabase.rpc('undo_stage_deletion', {
+    p_champ: championshipId, p_season: seasonId, p_undo: undoId,
+  } as never);
+  if (error) throw new Error(error.message);
 }

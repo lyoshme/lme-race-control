@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Cropper from 'react-easy-crop';
-import type { Area } from 'react-easy-crop';
+import type { Area, Size } from 'react-easy-crop';
 import { ZoomIn, ZoomOut, RotateCw } from 'lucide-react';
 import { Modal } from './Modal';
 import { Button } from './Button';
@@ -14,7 +15,7 @@ interface Props {
   /** Качество JPEG (0..1) */
   quality?: number;
   onCancel: () => void;
-  onConfirm: (croppedDataUrl: string) => void;
+  onConfirm: (croppedDataUrl: string) => void | Promise<void>;
 }
 
 export function ImageCropper({
@@ -31,35 +32,63 @@ export function ImageCropper({
   const [rotation, setRotation] = useState(0);
   const [areaPx, setAreaPx] = useState<Area | null>(null);
   const [busy, setBusy] = useState(false);
+  const [frameSize, setFrameSize] = useState<Size>();
+  const [mediaSize, setMediaSize] = useState<Size>();
+  const frame = useRef<HTMLDivElement>(null);
 
-  const onCropComplete = useCallback((_: Area, areaPixels: Area) => {
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (!open || !element) return;
+    const measure = () => {
+      const { width, height } = element.getBoundingClientRect();
+      if (width > 0 && height > 0) setFrameSize({ width, height });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open]);
+
+  const onCropAreaChange = useCallback((_: Area, areaPixels: Area) => {
     setAreaPx(areaPixels);
   }, []);
+
+  // Keep the frame filled even when rotating a landscape photo into portrait.
+  const sideways = rotation % 180 !== 0;
+  const fitZoom = frameSize && mediaSize?.width && mediaSize.height
+    ? Math.max(
+      1,
+      frameSize.width / (sideways ? mediaSize.height : mediaSize.width),
+      frameSize.height / (sideways ? mediaSize.width : mediaSize.height),
+    )
+    : 1;
 
   async function handleConfirm() {
     if (!areaPx) return;
     setBusy(true);
     try {
       const out = await renderCrop(src, areaPx, rotation, maxDim, quality);
-      onConfirm(out);
+      await onConfirm(out);
     } finally {
       setBusy(false);
     }
   }
 
-  return (
+  return createPortal(
     <Modal
       open={open}
       closeOnBackdrop={false}
+      scaleAnimation={false}
       onClose={onCancel}
+      onBeforeClose={() => !busy}
       title="Обрезать изображение"
       size="lg"
       footer={
         <>
-          <Button variant="ghost" onClick={onCancel} disabled={busy}>
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
             Отмена
           </Button>
-          <Button onClick={handleConfirm} loading={busy} disabled={!areaPx}>
+          <Button type="button" onClick={handleConfirm} loading={busy} disabled={!areaPx || !frameSize || !mediaSize}>
             Применить
           </Button>
         </>
@@ -67,19 +96,24 @@ export function ImageCropper({
     >
       <div className="flex flex-col gap-3">
         <div
-          className="relative w-full bg-ink-deep rounded overflow-hidden"
-          style={{ height: 'min(60vh, 480px)' }}
+          ref={frame}
+          className="relative mx-auto w-full bg-ink-deep rounded overflow-hidden"
+          style={{ aspectRatio: aspect, maxWidth: `min(${60 * aspect}dvh, ${480 * aspect}px)` }}
         >
           <Cropper
             image={src}
             crop={crop}
-            zoom={zoom}
+            zoom={zoom * fitZoom}
+            minZoom={fitZoom}
+            maxZoom={fitZoom * 4}
             rotation={rotation}
             aspect={aspect}
+            cropSize={frameSize}
+            setMediaSize={setMediaSize}
             onCropChange={setCrop}
-            onZoomChange={setZoom}
+            onZoomChange={(next) => setZoom(next / fitZoom)}
             onRotationChange={setRotation}
-            onCropComplete={onCropComplete}
+            onCropAreaChange={onCropAreaChange}
             objectFit="contain"
             showGrid
           />
@@ -100,6 +134,7 @@ export function ImageCropper({
             <ZoomIn size={16} className="text-text-secondary" />
           </div>
           <Button
+            type="button"
             variant="secondary"
             size="sm"
             icon={<RotateCw size={14} />}
@@ -109,7 +144,8 @@ export function ImageCropper({
           </Button>
         </div>
       </div>
-    </Modal>
+    </Modal>,
+    document.body,
   );
 }
 
