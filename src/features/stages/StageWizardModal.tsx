@@ -293,6 +293,7 @@ function StageWizard({ onClose, championshipId, seasonId, draftKey }: Omit<Props
     <>
     <Modal
       open
+      closeOnBackdrop={false}
       onClose={onClose}
       onBeforeClose={() => {
         if (saving.current) return false;

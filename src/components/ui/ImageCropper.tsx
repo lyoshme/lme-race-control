@@ -50,6 +50,7 @@ export function ImageCropper({
   return (
     <Modal
       open={open}
+      closeOnBackdrop={false}
       onClose={onCancel}
       title="Обрезать изображение"
       size="lg"

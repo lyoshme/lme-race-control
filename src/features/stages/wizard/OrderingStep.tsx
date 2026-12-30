@@ -17,7 +17,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, Flag, Zap, Trophy } from 'lucide-react';
+import { GripVertical, Flag, Timer, Zap, Trophy } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
 import { Avatar } from '@/components/ui/Avatar';
 import { CountryFlag } from '@/components/ui/CountryFlag';
@@ -36,6 +36,7 @@ interface Props {
   scoring: ScoringSystem | null;
   session?: boolean;
   allowFastestLap?: boolean;
+  orderedByTime?: boolean;
 }
 
 export function OrderingStep({
@@ -50,6 +51,7 @@ export function OrderingStep({
   scoring,
   session = false,
   allowFastestLap = true,
+  orderedByTime = false,
 }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const reducedMotion = useReducedMotion();
@@ -73,12 +75,14 @@ export function OrderingStep({
   }
 
   const activeDriver = activeId ? driverMap.get(activeId) ?? null : null;
+  const OrderIcon = orderedByTime ? Timer : GripVertical;
 
   return (
     <div className="flex flex-col gap-3">
       <div className="bg-ink-card border border-ink-border rounded p-3 flex items-start gap-2 text-xs text-text-secondary">
-        <GripVertical size={14} className="shrink-0 mt-0.5 text-lime-primary" />
-        {session ? <span>Перетащите пилотов за ручку, чтобы задать порядок в протоколе.</span> : <span>
+        <OrderIcon size={14} className="shrink-0 mt-0.5 text-lime-primary" />
+        {orderedByTime ? <span>Места определяются по лучшему кругу. Пилоты без времени идут последними.</span>
+          : session ? <span>Перетащите пилотов за ручку, чтобы задать порядок в протоколе.</span> : <span>
           Перетаскивайте пилотов для расстановки финишных позиций.
           Слева — кнопки <Flag size={11} className="inline -mt-0.5 text-lime-primary" />{' '}
           для pole position и{' '}
@@ -118,6 +122,7 @@ export function OrderingStep({
                   onToggleFL={allowFastestLap ? () => setFastestLapId(fl ? null : id) : undefined}
                   session={session}
                   showPoints={!!scoring}
+                  orderedByTime={orderedByTime}
                 />
               );
             })}
@@ -156,6 +161,7 @@ function SortableRow({
   onToggleFL,
   session,
   showPoints,
+  orderedByTime,
 }: {
   id: string;
   position: number;
@@ -168,9 +174,10 @@ function SortableRow({
   onToggleFL?: () => void;
   session: boolean;
   showPoints: boolean;
+  orderedByTime: boolean;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id });
+    useSortable({ id, disabled: orderedByTime });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -195,11 +202,11 @@ function SortableRow({
           : 'bg-ink-card border-ink-border',
       ].join(' ')}
     >
-      {session ? (
+      {!orderedByTime && (session ? (
         <button type="button" className="shrink-0 p-2 min-h-11 touch-none cursor-grab text-text-muted" {...dragProps}>
           <GripVertical size={14} />
         </button>
-      ) : <span className="p-1 text-text-muted" aria-hidden="true"><GripVertical size={14} /></span>}
+      ) : <span className="p-1 text-text-muted" aria-hidden="true"><GripVertical size={14} /></span>)}
       <span
         className={[
           'tabular font-bold w-8 text-center',

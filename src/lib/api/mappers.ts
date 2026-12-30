@@ -293,6 +293,7 @@ export function rowToRaceRound(r: RaceRoundRow): RaceRound {
   return {
     id: r.id, name: r.name, track: r.track, country: r.country,
     startsOn: r.starts_on, endsOn: r.ends_on ?? '', cover: r.cover_url ?? '',
+    finalizedAt: r.finalized_at ?? null,
   };
 }
 
@@ -300,5 +301,6 @@ export function rowToRaceSession(r: RaceSessionRow): RaceSession {
   return {
     id: r.id, roundId: r.round_id, name: r.name, type: r.type, date: r.session_date,
     order: r.sort_order, showLapTimes: r.show_lap_times, revision: r.updated_at,
+    timeLimitMinutes: r.time_limit_minutes ?? null,
   };
 }

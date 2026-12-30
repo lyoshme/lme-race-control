@@ -21,7 +21,7 @@ interface FormProps {
 
 export function RaceRoundForm({ scope, round, onClose, onSaved }: FormProps & { round?: RaceRound }) {
   const [values, setValues] = useState<RaceRound>(() => round ?? {
-    id: uuid(), name: '', track: '', country: '', startsOn: localRaceDate(), endsOn: '', cover: '',
+    id: uuid(), name: '', track: '', country: '', startsOn: localRaceDate(), endsOn: '', cover: '', finalizedAt: null,
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,7 +57,7 @@ export function RaceRoundForm({ scope, round, onClose, onSaved }: FormProps & { 
   }
 
   return (
-    <Modal open onClose={onClose} onBeforeClose={() => !busy} title={round ? 'Редактировать этап' : 'Создать этап'}
+    <Modal open closeOnBackdrop={false} onClose={onClose} onBeforeClose={() => !busy} title={round ? 'Редактировать этап' : 'Создать этап'}
       footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>Отмена</Button>
         <Button type="submit" form="race-round-form" loading={busy}>Сохранить этап</Button></>}>
       <form id="race-round-form" onSubmit={(event) => void submit(event)} className="grid gap-3 sm:grid-cols-2">
@@ -66,7 +66,8 @@ export function RaceRoundForm({ scope, round, onClose, onSaved }: FormProps & { 
         <div className="sm:col-span-2"><CountrySelect required value={values.country} onChange={(code) => field('country', code)} label="Страна" /></div>
         <Input required type="date" label="Начало" value={values.startsOn} onChange={(e) => field('startsOn', e.target.value)} />
         <Input type="date" label="Окончание" min={values.startsOn} value={values.endsOn} onChange={(e) => field('endsOn', e.target.value)} />
-        <FileDropzone className="sm:col-span-2" value={values.cover} onChange={(value) => field('cover', value)} label="Фото этапа" disabled={busy} />
+        <FileDropzone className="sm:col-span-2" value={values.cover} onChange={(value) => field('cover', value)} label="Фото этапа"
+          aspect="16/9" disabled={busy} />
         {error && <p role="alert" className="text-sm text-danger sm:col-span-2">{error}</p>}
       </form>
     </Modal>
@@ -91,6 +92,7 @@ export function RaceSessionForm({ scope, round, sessions, existing, confirmed, o
   const [date, setDate] = useState(existing?.date ?? round.startsOn);
   const [order, setOrder] = useState(() => String(existing?.order ?? Math.max(0, ...sessions.map((item) => item.order)) + 1));
   const [showLapTimes, setShowLapTimes] = useState(existing?.showLapTimes ?? false);
+  const [timeLimit, setTimeLimit] = useState(() => existing?.timeLimitMinutes?.toString() ?? '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
@@ -100,15 +102,22 @@ export function RaceSessionForm({ scope, round, sessions, existing, confirmed, o
     event.preventDefault();
     if (saving.current) return;
     const position = Number(order);
+    const timeLimitMinutes = timing && timeLimit !== '' ? Number(timeLimit) : null;
     if (!name.trim() || !date || !Number.isInteger(position) || position < 1 || position > 2_147_483_647) {
       setError('Укажите название, дату и положительный порядковый номер.');
+      return;
+    }
+    if (timeLimitMinutes != null && (!Number.isInteger(timeLimitMinutes) || timeLimitMinutes < 1 || timeLimitMinutes > 2_147_483_647)) {
+      setError('Укажите лимит времени в целых минутах.');
       return;
     }
     saving.current = true;
     setBusy(true);
     setError('');
     try {
-      await saveSession(scope, { id, roundId: round.id, name, type, date, order: position, showLapTimes: timing && showLapTimes }, !existing);
+      await saveSession(scope, {
+        id, roundId: round.id, name, type, date, order: position, showLapTimes: timing && showLapTimes, timeLimitMinutes,
+      }, !existing);
       onSaved(id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Не удалось сохранить сессию.');
@@ -119,7 +128,7 @@ export function RaceSessionForm({ scope, round, sessions, existing, confirmed, o
   }
 
   return (
-    <Modal open onClose={onClose} onBeforeClose={() => !busy} title={existing ? 'Настройки сессии' : 'Добавить сессию'}
+    <Modal open closeOnBackdrop={false} onClose={onClose} onBeforeClose={() => !busy} title={existing ? 'Настройки сессии' : 'Добавить сессию'}
       footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>Отмена</Button>
         <Button type="submit" form="race-session-form" loading={busy}>Сохранить сессию</Button></>}>
       <form id="race-session-form" onSubmit={(event) => void submit(event)} className="grid gap-3 sm:grid-cols-2">
@@ -135,12 +144,14 @@ export function RaceSessionForm({ scope, round, sessions, existing, confirmed, o
           value={date} onChange={(e) => setDate(e.target.value)} />
         <Input required disabled={confirmed || busy} label="Порядок в течение дня" type="number" min={1} step={1} value={order}
           onChange={(e) => setOrder(e.target.value)} />
-        {timing && (
+        {timing && <>
+          <Input type="number" label="Лимит времени (мин)" min={1} step={1} value={timeLimit} disabled={busy}
+            onChange={(e) => setTimeLimit(e.target.value)} hint="С лимитом места определяются по лучшему кругу." />
           <label className="sm:col-span-2 flex min-h-11 items-center gap-2 text-sm">
             <input type="checkbox" checked={showLapTimes} disabled={busy} onChange={(e) => setShowLapTimes(e.target.checked)} />
             Показывать время круга зрителям
           </label>
-        )}
+        </>}
         {error && <p role="alert" className="text-sm text-danger sm:col-span-2">{error}</p>}
       </form>
     </Modal>

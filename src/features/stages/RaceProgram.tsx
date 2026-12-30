@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { CalendarDays, ChevronRight, Flag, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarDays, ChevronRight, Flag, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -7,7 +7,7 @@ import { CountryFlag } from '@/components/ui/CountryFlag';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/toast/ToastContext';
-import { remove } from '@/lib/api/raceProgram';
+import { finalizeRound, remove } from '@/lib/api/raceProgram';
 import type { SeasonScope } from '@/lib/api/raceProgram';
 import { nameOf } from '@/lib/countries';
 import { formatRaceDate } from '@/lib/raceDate';
@@ -38,6 +38,22 @@ interface DeleteTarget {
   message: string;
 }
 
+interface FinalizeTarget {
+  roundId: string;
+  resultIds: string[];
+  pendingSessions: boolean;
+}
+
+const finalizationDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' });
+
+function FinalizedDate({ timestamp }: { timestamp: string }) {
+  return (
+    <p className="text-sm text-text-secondary tabular">
+      Итоги подведены <time dateTime={timestamp}>{finalizationDate.format(new Date(timestamp))}</time>
+    </p>
+  );
+}
+
 function roundDate(round: RaceRound) {
   const start = formatRaceDate(round.startsOn, 'short');
   return round.endsOn && round.endsOn !== round.startsOn ? start + ' — ' + formatRaceDate(round.endsOn, 'short') : start;
@@ -46,9 +62,9 @@ function roundDate(round: RaceRound) {
 function RoundCover({ round }: { round: RaceRound }) {
   const [failedUrl, setFailedUrl] = useState('');
   return (
-    <div className="h-28 sm:h-36 w-full flex items-center justify-center bg-ink-elevated overflow-hidden border-b border-ink-border">
+    <div className="relative aspect-video w-full flex items-center justify-center bg-ink-elevated overflow-hidden">
       {round.cover && failedUrl !== round.cover ? (
-        <img src={round.cover} alt="" className="w-full h-full object-cover" loading="lazy" decoding="async"
+        <img src={round.cover} alt="" className="absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async"
           onError={() => setFailedUrl(round.cover)} />
       ) : <CountryFlag code={round.country} size={64} />}
     </div>
@@ -60,15 +76,20 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
   const [roundId, setRoundId] = useState<string | null>(null);
   const [roundForm, setRoundForm] = useState<'new' | 'edit' | null>(null);
   const [sessionForm, setSessionForm] = useState<string | null>(null);
-  const [resultForm, setResultForm] = useState<string | null>(null);
+  const [resultForm, setResultForm] = useState<{ session: RaceSession; result?: Stage } | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
+  const [finalizeTarget, setFinalizeTarget] = useState<FinalizeTarget | null>(null);
+  const [finalizing, setFinalizing] = useState(false);
   const removalInProgress = useRef(false);
+  const finalizationInProgress = useRef(false);
 
   const selected = rounds.find((round) => round.id === roundId);
+  const editable = !!(management && selected && !selected.finalizedAt);
   const selectedSessions = selected ? sessions.filter((session) => session.roundId === selected.id) : [];
   const resultMap = new Map(results.flatMap((result) => result.sessionId ? [[result.sessionId, result] as const] : []));
-  const resultSession = selectedSessions.find((session) => session.id === resultForm);
+  const selectedResultIds = selectedSessions.flatMap((session) => resultMap.get(session.id)?.id ?? []);
+  const resultSession = resultForm?.session;
   const detailsSession = selectedSessions.find((session) => session.id === detailsId);
   const details = detailsSession && resultMap.get(detailsSession.id);
   const editedSession = selectedSessions.find((session) => session.id === sessionForm);
@@ -100,6 +121,25 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
     }
   }
 
+  async function handleFinalize(target: FinalizeTarget) {
+    if (!management || finalizationInProgress.current) return;
+    finalizationInProgress.current = true;
+    setFinalizing(true);
+    try {
+      await finalizeRound(management.scope, target.roundId, target.resultIds);
+      setFinalizeTarget(null);
+      await management.refresh();
+      toast.success('Итоги этапа подведены');
+    } catch (reason) {
+      setFinalizeTarget(null);
+      await management.refresh();
+      toast.error(reason instanceof Error ? reason.message : 'Не удалось подвести итоги этапа.');
+    } finally {
+      finalizationInProgress.current = false;
+      setFinalizing(false);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-5">
       {management && (
@@ -122,6 +162,7 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
                   <h3 className="font-bold break-words">{round.name}</h3>
                   <p className="text-sm text-text-secondary break-words">{round.track} · {nameOf(round.country)}</p>
                   <p className="text-sm text-text-secondary tabular">{roundDate(round)}</p>
+                  {round.finalizedAt && <FinalizedDate timestamp={round.finalizedAt} />}
                 </div>
                 <ChevronRight className="text-text-secondary shrink-0" size={18} />
               </div>
@@ -135,15 +176,24 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
           <div className="flex flex-col gap-4">
             <div className="rounded border border-ink-border overflow-hidden bg-ink-card">
               <RoundCover round={selected} />
-              <p className="p-3 text-sm text-text-secondary">{selected.track} · {nameOf(selected.country)} · {roundDate(selected)}</p>
+              <div className="p-3 text-sm text-text-secondary">
+                <p>{selected.track} · {nameOf(selected.country)} · {roundDate(selected)}</p>
+                {selected.finalizedAt && <FinalizedDate timestamp={selected.finalizedAt} />}
+              </div>
             </div>
-            {management && <div className="flex flex-wrap gap-2">
+            {editable && <div className="flex flex-wrap gap-2">
               <Button size="sm" icon={<Plus size={14} />} onClick={() => setSessionForm('new')}>Добавить сессию</Button>
               <Button size="sm" variant="secondary" icon={<Pencil size={14} />} onClick={() => setRoundForm('edit')}>Редактировать этап</Button>
               <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={() => setDeleting({
                 id: selected.id, kind: 'round', title: 'Удалить этап?',
                 message: 'Будут удалены сессии (' + selectedSessions.length + ') и их результаты. Очки откатятся.',
               })}>Удалить этап</Button>
+              {selectedResultIds.length > 0 && (
+                <Button size="sm" variant="secondary" icon={<Lock size={14} />} loading={finalizing}
+                  onClick={() => setFinalizeTarget({
+                    roundId: selected.id, resultIds: selectedResultIds, pendingSessions: selectedResultIds.length < selectedSessions.length,
+                  })}>Утвердить результаты</Button>
+              )}
             </div>}
             {selectedSessions.length === 0 && <p className="text-sm text-text-secondary">Сессий пока нет.</p>}
             {selectedSessions.map((session) => {
@@ -155,14 +205,22 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
                   <div className="min-w-0">
                     <div className="flex flex-wrap gap-2 items-center">
                       <h3 className="font-bold break-words">{session.name}</h3>
-                      <Badge variant={result ? 'outline' : 'muted'}>{result ? 'Результат подтверждён' : 'Запланирована'}</Badge>
+                      <Badge variant={result ? 'outline' : 'muted'}>
+                        {result ? selected.finalizedAt ? 'Окончательный результат' : 'Предварительный результат'
+                          : selected.finalizedAt ? 'Без результата' : 'Запланирована'}
+                      </Badge>
                     </div>
-                    <p className="text-sm text-text-secondary">{STAGE_TYPE_LABELS[session.type]} · {formatRaceDate(session.date, 'short')}</p>
+                    <p className="text-sm text-text-secondary">
+                      {STAGE_TYPE_LABELS[session.type]} · {formatRaceDate(session.date, 'short')}
+                      {session.timeLimitMinutes != null && <> · {session.timeLimitMinutes} мин</>}
+                    </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {result && <Button variant="secondary" size="sm" icon={<Flag size={14} />} onClick={() => setDetailsId(session.id)}>Протокол</Button>}
-                    {management && <>
-                      {!result && <Button size="sm" onClick={() => setResultForm(session.id)}>Внести результаты</Button>}
+                    {editable && <>
+                      <Button size="sm" variant={result ? 'secondary' : 'primary'} onClick={() => setResultForm({ session, result })}>
+                        {result ? 'Редактировать результат' : 'Внести результаты'}
+                      </Button>
                       {showSettings && <Button size="sm" variant="ghost" className="min-w-11 min-h-11" icon={<Pencil size={14} />}
                         aria-label={'Настройки · ' + session.name} onClick={() => setSessionForm(session.id)} />}
                       <Button size="sm" variant="ghost" className="min-w-11 min-h-11" icon={<Trash2 size={14} />}
@@ -204,11 +262,12 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
       )}
       {management && selected && resultSession && (
         <SessionResultsWizard scope={management.scope} round={selected} session={resultSession} qualifying={qualifying}
+          result={resultForm?.result}
           drivers={drivers} teams={teams} standings={management.standings} scorings={management.scorings}
           onClose={() => setResultForm(null)} onSaved={() => {
             setResultForm(null);
             void management.refresh();
-            toast.success('Результат подтверждён');
+            toast.success('Результат сохранён');
           }} />
       )}
       {deleting && <ConfirmDialog open title={deleting.title} message={deleting.message} destructive
@@ -216,6 +275,11 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
           void handleDelete(deleting);
           setDeleting(null);
         }} onCancel={() => setDeleting(null)} />}
+      {finalizeTarget && !finalizing && <ConfirmDialog open title="Утвердить результаты этапа?"
+        message={'После утверждения протоколы будут доступны только для просмотра.'
+          + (finalizeTarget.pendingSessions ? ' Сессии без протокола останутся в программе без результатов.' : '')}
+        confirmLabel="Утвердить результаты" onConfirm={() => void handleFinalize(finalizeTarget)}
+        onCancel={() => setFinalizeTarget(null)} />}
     </div>
   );
 }

@@ -150,6 +150,7 @@ export interface RaceRound {
   startsOn: string;
   endsOn: string;
   cover: string;
+  finalizedAt: string | null;
 }
 
 export interface RaceSession {
@@ -160,6 +161,7 @@ export interface RaceSession {
   date: string;
   order: number;
   showLapTimes: boolean;
+  timeLimitMinutes: number | null;
   revision: string;
 }
 

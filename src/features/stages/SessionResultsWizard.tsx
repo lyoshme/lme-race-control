@@ -1,13 +1,14 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input, Select } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { useAuth } from '@/hooks/useAuth';
+import { useSupabaseQuery } from '@/hooks/useSupabaseQuery';
 import type { SeasonScope, SessionConfirmation } from '@/lib/api/raceProgram';
-import { confirm } from '@/lib/api/raceProgram';
+import { confirm, getLapTimes } from '@/lib/api/raceProgram';
 import { uuid } from '@/lib/id';
-import { parseLapTime } from '@/lib/lapTime';
+import { formatLapTime, parseLapTime } from '@/lib/lapTime';
 import { formatRaceDate } from '@/lib/raceDate';
 import { buildStageResults } from '@/lib/standingsCalc';
 import { isRaceSession, STAGE_TYPE_LABELS } from '@/types';
@@ -20,6 +21,7 @@ interface Props {
   scope: SeasonScope;
   round: RaceRound;
   session: RaceSession;
+  result?: Stage;
   qualifying: { session: RaceSession; result: Stage }[];
   teams: Team[];
   drivers: Driver[];
@@ -49,39 +51,90 @@ function persistPending(key: string, value: SessionConfirmation | null) {
 
 export function SessionResultsWizard(props: Props) {
   const { session: auth } = useAuth();
+  const timingResultId = !isRaceSession(props.session.type) ? props.result?.id : undefined;
+  const loadTimes = useCallback(
+    () => timingResultId ? getLapTimes(timingResultId) : Promise.resolve({}),
+    [timingResultId],
+  );
+  const times = useSupabaseQuery<Record<string, number>>(loadTimes, [], [timingResultId]);
   if (!auth) return null;
   const { scope, round, session } = props;
   const key = ['lmerc.sessionConfirmation', auth.user.id, scope.championshipId, scope.seasonId, round.id, session.id].join('.');
-  return <ResultsWizard key={key} storageKey={key} {...props} />;
+  if (timingResultId && (times.loading || times.error)) {
+    return (
+      <Modal open closeOnBackdrop={false} title={session.name} onClose={props.onClose}>
+        {times.loading ? <p>Загружаем время кругов…</p> : (
+          <div className="flex flex-col items-start gap-3">
+            <p role="alert">Не удалось загрузить время кругов.</p>
+            <Button onClick={() => void times.refresh()}>Повторить</Button>
+          </div>
+        )}
+      </Modal>
+    );
+  }
+  return <ResultsWizard key={key} storageKey={key} initialTimes={times.data ?? {}} {...props} />;
 }
 
-function ResultsWizard({ scope, round, session, qualifying, teams, drivers, scorings, standings, onClose, onSaved, storageKey }: Props & { storageKey: string }) {
+function orderByTime(ids: string[], times: Record<string, number | null>) {
+  return [...ids].sort((a, b) => (times[a] ?? Number.MAX_SAFE_INTEGER) - (times[b] ?? Number.MAX_SAFE_INTEGER));
+}
+
+function ResultsWizard({ scope, round, session, result, qualifying, teams, drivers, scorings, standings, onClose, onSaved, storageKey, initialTimes }: Props & {
+  storageKey: string;
+  initialTimes: Record<string, number>;
+}) {
   const race = isRaceSession(session.type);
   const practice = session.type === 'practice';
+  const orderedByTime = session.timeLimitMinutes != null;
   const [step, setStep] = useState(1);
-  const [scoringId, setScoringId] = useState(race ? scorings[0]?.id ?? '' : '');
+  const [scoringId, setScoringId] = useState(() => result
+    ? result.scoringId || (result.awardsPoints ? 'missing' : '')
+    : race ? scorings[0]?.id ?? '' : '');
   const [participants, setParticipants] = useState(() => {
+    if (result) return result.results.map((row) => row.driverId);
     if (!race) return drivers.map((driver) => driver.id);
     return drivers.filter((driver) => standings?.selectedDriverIds.includes(driver.id)
       || (driver.teamId && standings?.selectedTeamIds.includes(driver.teamId))
       || (standings && driver.id in standings.driverPoints)).map((driver) => driver.id);
   });
-  const [ordered, setOrdered] = useState<string[]>([]);
-  const [poleId, setPoleId] = useState<string | null>(null);
-  const [fastestId, setFastestId] = useState<string | null>(null);
-  const [fastestTime, setFastestTime] = useState('');
-  const [gridSource, setGridSource] = useState('');
-  const [grid, setGrid] = useState<Record<string, string>>({});
-  const [laps, setLaps] = useState<Record<string, string>>({});
+  const [ordered, setOrdered] = useState(() => [...(result?.results ?? [])]
+    .sort((a, b) => a.position - b.position).map((row) => row.driverId));
+  const [poleId, setPoleId] = useState(() => result?.results.find((row) => row.pole)?.driverId ?? null);
+  const [fastestId, setFastestId] = useState(() => result?.results.find((row) => row.fastestLap)?.driverId ?? null);
+  const [fastestTime, setFastestTime] = useState(() => result?.fastestLapMs == null ? '' : formatLapTime(result.fastestLapMs));
+  const [gridSource, setGridSource] = useState(result?.gridQualifyingId ?? '');
+  const [grid, setGrid] = useState<Record<string, string>>(() => Object.fromEntries((result?.results ?? []).flatMap((row) =>
+    row.startPosition == null ? [] : [[row.driverId, String(row.startPosition)]])));
+  const [laps, setLaps] = useState<Record<string, string>>(() => Object.fromEntries(
+    Object.entries(initialTimes).map(([id, milliseconds]) => [id, formatLapTime(milliseconds)]),
+  ));
   const [pending, setPending] = useState(() => readPending(storageKey));
   const [review, setReview] = useState<SessionConfirmation | null>(null);
   const [busy, setBusy] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState('');
   const sending = useRef(false);
-  const driverMap = useMemo(() => new Map(drivers.map((d) => [d.id, d])), [drivers]);
+  const editorDrivers = useMemo(() => {
+    const map = new Map(drivers.map((driver) => [driver.id, driver]));
+    for (const row of result?.results ?? []) {
+      const current = map.get(row.driverId);
+      map.set(row.driverId, current
+        ? { ...current, teamId: row.teamId }
+        : {
+          id: row.driverId, seasonId: scope.seasonId, championshipId: scope.championshipId,
+          teamId: row.teamId, firstName: 'Пилот', lastName: 'удалён', number: '—', country: '', photo: '',
+        });
+    }
+    return [...map.values()];
+  }, [drivers, result, scope.championshipId, scope.seasonId]);
+  const driverMap = useMemo(() => new Map(editorDrivers.map((d) => [d.id, d])), [editorDrivers]);
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const scoring = scorings.find((s) => s.id === scoringId) ?? null;
+  const savedGridWithoutSource = !result?.gridQualifyingId
+    && result?.results.some((row) => row.startPosition != null);
+  const previewOrder = orderedByTime
+    ? orderByTime(ordered, Object.fromEntries(ordered.map((id) => [id, parseLapTime(laps[id] ?? '')])))
+    : ordered;
 
   function selectGrid(source: string) {
     setGridSource(source);
@@ -113,7 +166,7 @@ function ResultsWizard({ scope, round, session, qualifying, teams, drivers, scor
         if (time == null) return setError('Проверьте время круга пилота №' + driver.number);
         times[id] = time;
       }
-      if (race && gridSource && grid[id]?.trim()) {
+      if (race && grid[id]?.trim()) {
         const position = Number(grid[id]);
         if (!Number.isInteger(position) || position < 1 || position > 2_147_483_647 || positions.has(position)) {
           return setError('Укажите уникальные положительные стартовые места.');
@@ -126,9 +179,9 @@ function ResultsWizard({ scope, round, session, qualifying, teams, drivers, scor
     if (fastestId && fastestTime.trim() && fastestLapMs == null) return setError('Проверьте время лучшего круга гонки.');
 
     const results = buildStageResults({
-      scoring, orderedDriverIds: ordered, poleDriverId: scoring ? poleId : null,
+      scoring, orderedDriverIds: orderedByTime ? orderByTime(ordered, times) : ordered, poleDriverId: scoring ? poleId : null,
       fastestLapDriverId: race ? fastestId : null,
-      driverTeamMap: new Map(drivers.map((driver) => [driver.id, driver.teamId])),
+      driverTeamMap: new Map(editorDrivers.map((driver) => [driver.id, driver.teamId])),
     }).map((row) => ({ ...row, startPosition: startPositions[row.driverId] }));
     setReview({
       id: uuid(),
@@ -139,6 +192,7 @@ function ResultsWizard({ scope, round, session, qualifying, teams, drivers, scor
       times,
       gridSource: gridSource || null,
       fastestLapMs,
+      expectedResultId: result?.id,
     });
     setStep(4);
   }
@@ -146,7 +200,7 @@ function ResultsWizard({ scope, round, session, qualifying, teams, drivers, scor
   function next() {
     setError('');
     if (step === 1) {
-      if (race && !scoring) return setError('Выберите систему очков для гонки.');
+      if ((race || scoringId) && !scoring) return setError('Выберите доступную систему очков.');
       if (scoring && !standings?.initialized) return setError('Сначала инициализируйте зачёт сезона.');
       setStep(2);
     } else if (step === 2) {
@@ -192,17 +246,17 @@ function ResultsWizard({ scope, round, session, qualifying, teams, drivers, scor
   }
 
   const steps = ['Параметры', 'Участники', 'Порядок и время', 'Подтверждение'];
-  const startPositions = review?.gridSource ? Object.fromEntries(review.results.flatMap((row) =>
+  const startPositions = review?.results.some((row) => row.startPosition != null) ? Object.fromEntries(review.results.flatMap((row) =>
     row.startPosition == null ? [] : [[row.driverId, row.startPosition]])) : undefined;
 
   return (
     <>
-      <Modal open onClose={close} title={pending ? 'Подтверждение сохранения' : session.name + ' · ' + steps[step - 1]} size="lg"
+      <Modal open closeOnBackdrop={false} onClose={close} title={pending ? 'Подтверждение сохранения' : session.name + ' · ' + steps[step - 1]} size="lg"
         footer={<>
           {!pending && step > 1 && <Button variant="ghost" disabled={busy} onClick={() => { setStep(step - 1); setError(''); }}>Назад</Button>}
           <Button variant="secondary" disabled={busy} onClick={close}>Закрыть</Button>
           {pending || step === 4 ? (
-            <Button loading={busy} onClick={() => void save()}>{pending ? 'Повторить отправку' : 'Подтвердить результат'}</Button>
+            <Button loading={busy} onClick={() => void save()}>{pending ? 'Повторить отправку' : 'Сохранить результат'}</Button>
           ) : <Button onClick={next}>Далее</Button>}
         </>}>
         <div className="flex flex-col gap-4">
@@ -216,33 +270,31 @@ function ResultsWizard({ scope, round, session, qualifying, teams, drivers, scor
                     if (!e.target.value) setPoleId(null);
                   }}>
                     <option value="">{race ? 'Выберите систему очков' : 'Без очков'}</option>
+                    {scoringId && !scoring && <option value={scoringId} disabled>Прежняя шкала недоступна</option>}
                     {scorings.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </Select>
                 )}
               </>
             )}
-            {step === 2 && <ParticipantsStep drivers={drivers} teams={teams} participantIds={participants} onChange={changeParticipants} />}
+            {step === 2 && <ParticipantsStep drivers={editorDrivers} teams={teams} participantIds={participants} onChange={changeParticipants} />}
             {step === 3 && (
               <>
                 {race && <Select label="Квалификация для стартовой решётки" value={gridSource} onChange={(e) => selectGrid(e.target.value)}>
-                  <option value="">Без стартовой решётки</option>
+                  <option value="">{savedGridWithoutSource ? 'Сохранённая стартовая решётка' : 'Без стартовой решётки'}</option>
+                  {gridSource && !qualifying.some(({ session }) => session.id === gridSource) && (
+                    <option value={gridSource}>Ранее сохранённая квалификация</option>
+                  )}
                   {qualifying.map(({ session: source }) => (
                     <option key={source.id} value={source.id}>{source.name} · {formatRaceDate(source.date, 'short')}</option>
                   ))}
                 </Select>}
-                {gridSource && <div className="grid gap-2 sm:grid-cols-2">
+                {(gridSource || savedGridWithoutSource) && <div className="grid gap-2 sm:grid-cols-2">
                   {participants.map((id) => {
                     const d = driverMap.get(id);
                     return d && <Input key={id} type="number" min={1} step={1} label={'Старт · №' + d.number + ' ' + d.lastName}
                       placeholder="Неизвестно" value={grid[id] ?? ''} onChange={(e) => setGrid({ ...grid, [id]: e.target.value })} />;
                   })}
                 </div>}
-                <OrderingStep orderedIds={ordered} setOrderedIds={setOrdered} driverMap={driverMap} teamMap={teamMap}
-                  poleId={poleId} setPoleId={setPoleId} fastestLapId={fastestId} setFastestLapId={selectFastest}
-                  scoring={scoring} session allowFastestLap={race} />
-                {race && fastestId && (
-                  <Input label="Время лучшего круга гонки" placeholder="1:23.004" value={fastestTime} onChange={(e) => setFastestTime(e.target.value)} />
-                )}
                 {!race && <div className="grid gap-2 sm:grid-cols-2">
                   {ordered.map((id) => {
                     const d = driverMap.get(id);
@@ -250,11 +302,17 @@ function ResultsWizard({ scope, round, session, qualifying, teams, drivers, scor
                       value={laps[id] ?? ''} onChange={(e) => setLaps({ ...laps, [id]: e.target.value })} />;
                   })}
                 </div>}
+                <OrderingStep orderedIds={previewOrder} setOrderedIds={setOrdered} driverMap={driverMap} teamMap={teamMap}
+                  poleId={poleId} setPoleId={setPoleId} fastestLapId={fastestId} setFastestLapId={selectFastest}
+                  scoring={scoring} session allowFastestLap={race} orderedByTime={orderedByTime} />
+                {race && fastestId && (
+                  <Input label="Время лучшего круга гонки" placeholder="1:23.004" value={fastestTime} onChange={(e) => setFastestTime(e.target.value)} />
+                )}
               </>
             )}
             {step === 4 && review && (
               <ConfirmStep name={session.name} track={round.track} date={session.date} type={session.type} typeLabel={STAGE_TYPE_LABELS[session.type]}
-                scoring={scoring} orderedIds={ordered} driverMap={driverMap} teamMap={teamMap} poleId={poleId} fastestLapId={fastestId}
+                scoring={scoring} orderedIds={review.results.map((row) => row.driverId)} driverMap={driverMap} teamMap={teamMap} poleId={poleId} fastestLapId={fastestId}
                 session lapTimes={race ? undefined : review.times} startPositions={startPositions} fastestLapMs={review.fastestLapMs ?? undefined} />
             )}
           </>}

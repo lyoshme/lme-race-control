@@ -43,6 +43,7 @@ export async function saveSession(scope: SeasonScope, session: Omit<RaceSession,
     p_champ: scope.championshipId, p_season: scope.seasonId, p_round: session.roundId, p_id: session.id,
     p_name: session.name, p_type: session.type, p_date: session.date, p_order: session.order,
     p_show_times: session.showLapTimes, p_create: create,
+    p_time_limit_minutes: session.timeLimitMinutes,
   } as never);
   if (error) throw new Error(error.message);
 }
@@ -56,6 +57,7 @@ export interface SessionConfirmation {
   times: Record<string, number>;
   gridSource: string | null;
   fastestLapMs: number | null;
+  expectedResultId?: string;
 }
 
 export async function confirm(scope: SeasonScope, sessionId: string, confirmation: SessionConfirmation) {
@@ -64,8 +66,16 @@ export async function confirm(scope: SeasonScope, sessionId: string, confirmatio
     p_revision: confirmation.revision, p_operation: confirmation.id, p_generation: confirmation.generation,
     p_scoring: confirmation.scoringId, p_results: confirmation.results, p_times: confirmation.times,
     p_grid_source: confirmation.gridSource, p_fastest_lap_ms: confirmation.fastestLapMs,
+    p_expected_result: confirmation.expectedResultId ?? null,
   } as never);
   if (error) throw error;
+}
+
+export async function finalizeRound(scope: SeasonScope, roundId: string, resultIds: string[]) {
+  const { error } = await supabase.rpc('finalize_race_round', {
+    p_champ: scope.championshipId, p_season: scope.seasonId, p_round: roundId, p_results: resultIds,
+  } as never);
+  if (error) throw new Error(error.message);
 }
 
 export async function remove(scope: SeasonScope, id: string, kind: 'round' | 'session' | 'result') {

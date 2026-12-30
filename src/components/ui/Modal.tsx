@@ -12,6 +12,7 @@ interface Props {
    * если в форме есть несохранённые данные). Кнопки в footer закрывают напрямую.
    */
   onBeforeClose?: () => boolean;
+  closeOnBackdrop?: boolean;
   title: string;
   children: ReactNode;
   footer?: ReactNode;
@@ -38,6 +39,7 @@ export function Modal({
   open,
   onClose,
   onBeforeClose,
+  closeOnBackdrop = true,
   title,
   children,
   footer,
@@ -123,7 +125,7 @@ export function Modal({
             animate={{ backdropFilter: 'blur(8px)' }}
             exit={{ backdropFilter: 'blur(0px)' }}
             className="absolute inset-0 bg-black/60"
-            onClick={() => requestCloseRef.current()}
+            onClick={closeOnBackdrop ? () => requestCloseRef.current() : undefined}
             aria-hidden="true"
           />
           {/* Контент модала */}

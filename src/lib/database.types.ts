@@ -132,6 +132,7 @@ export interface RaceRoundRow {
   starts_on: string;
   ends_on: string | null;
   cover_url: string | null;
+  finalized_at: string | null;
 }
 
 export interface RaceSessionRow {
@@ -144,6 +145,7 @@ export interface RaceSessionRow {
   session_date: string;
   sort_order: number;
   show_lap_times: boolean;
+  time_limit_minutes: number | null;
   updated_at: string;
 }
 
