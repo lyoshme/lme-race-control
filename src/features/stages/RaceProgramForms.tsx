@@ -21,7 +21,8 @@ interface FormProps {
 
 export function RaceRoundForm({ scope, round, onClose, onSaved }: FormProps & { round?: RaceRound }) {
   const [values, setValues] = useState<RaceRound>(() => round ?? {
-    id: uuid(), name: '', track: '', country: '', startsOn: localRaceDate(), endsOn: '', cover: '', finalizedAt: null,
+    id: uuid(), name: '', track: '', country: '', startsOn: localRaceDate(), endsOn: '', cover: '',
+    finalizedAt: null, reopenedAt: null,
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);

@@ -71,9 +71,17 @@ export async function confirm(scope: SeasonScope, sessionId: string, confirmatio
   if (error) throw error;
 }
 
-export async function finalizeRound(scope: SeasonScope, roundId: string, resultIds: string[]) {
+export async function finalizeRound(scope: SeasonScope, roundId: string, resultIds: string[], reopenedAt: string | null) {
   const { error } = await supabase.rpc('finalize_race_round', {
     p_champ: scope.championshipId, p_season: scope.seasonId, p_round: roundId, p_results: resultIds,
+    p_reopened_at: reopenedAt,
+  } as never);
+  if (error) throw new Error(error.message);
+}
+
+export async function reopenRound(scope: SeasonScope, roundId: string, finalizedAt: string) {
+  const { error } = await supabase.rpc('reopen_race_round', {
+    p_champ: scope.championshipId, p_season: scope.seasonId, p_round: roundId, p_finalized_at: finalizedAt,
   } as never);
   if (error) throw new Error(error.message);
 }

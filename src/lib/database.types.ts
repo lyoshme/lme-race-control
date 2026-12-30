@@ -133,6 +133,7 @@ export interface RaceRoundRow {
   ends_on: string | null;
   cover_url: string | null;
   finalized_at: string | null;
+  reopened_at: string | null;
 }
 
 export interface RaceSessionRow {

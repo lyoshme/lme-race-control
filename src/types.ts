@@ -151,6 +151,7 @@ export interface RaceRound {
   endsOn: string;
   cover: string;
   finalizedAt: string | null;
+  reopenedAt: string | null;
 }
 
 export interface RaceSession {

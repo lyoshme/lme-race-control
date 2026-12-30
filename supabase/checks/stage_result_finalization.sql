@@ -6,6 +6,7 @@ set local plpgsql.check_asserts = on;
 do $$
 declare
   owner_id uuid := gen_random_uuid();
+  viewer_id uuid := gen_random_uuid();
   champ uuid;
   season uuid;
   round_id uuid := gen_random_uuid();
@@ -15,6 +16,7 @@ declare
   practice_result uuid := gen_random_uuid();
   original uuid := gen_random_uuid();
   replacement uuid := gen_random_uuid();
+  correction uuid := gen_random_uuid();
   team_a uuid;
   team_b uuid;
   driver_a uuid;
@@ -24,11 +26,14 @@ declare
   standings_version timestamptz;
   revision timestamptz;
   finalized timestamptz;
+  reopened timestamptz;
+  finalized_again timestamptz;
   original_rows jsonb;
   changed_rows jsonb;
   edited_times jsonb;
 begin
-  insert into auth.users (id, email) values (owner_id, owner_id || '@example.test');
+  insert into auth.users (id, email)
+    values (owner_id, owner_id || '@example.test'), (viewer_id, viewer_id || '@example.test');
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
   perform set_config('request.jwt.claims', jsonb_build_object('sub', owner_id)::text, true);
   insert into public.championships (title) values ('Stage finalization check') returning id into champ;
@@ -145,6 +150,51 @@ begin
     assert sqlerrm like 'Итоги этапа подведены%';
   end;
   assert exists (select 1 from public.stages where id = replacement);
+
+  perform set_config('request.jwt.claim.sub', viewer_id::text, true);
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', viewer_id)::text, true);
+  set local role authenticated;
+  begin
+    perform public.reopen_race_round(champ, season, round_id, finalized);
+    raise exception 'A viewer unexpectedly reopened the stage' using errcode = 'XX000';
+  exception when raise_exception then
+    assert sqlerrm like 'Недостаточно прав%';
+  end;
+  reset role;
+  perform set_config('request.jwt.claim.sub', owner_id::text, true);
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', owner_id)::text, true);
+
+  perform public.reopen_race_round(champ, season, round_id, finalized);
+  select reopened_at into strict reopened from public.race_rounds where id = round_id and finalized_at is null;
+  assert reopened is not null;
+  perform public.reopen_race_round(champ, season, round_id, finalized);
+  assert (select reopened_at = reopened from public.race_rounds where id = round_id);
+  assert (select team_points = jsonb_build_object(team_a::text, 5, team_b::text, 10)
+    from public.standings where season_id = season);
+
+  begin
+    perform public.finalize_race_round(champ, season, round_id, array[replacement, practice_result]);
+    raise exception 'A stale approval unexpectedly locked the reopened stage' using errcode = 'XX000';
+  exception when raise_exception then
+    assert sqlerrm like 'Этап вернули к редактированию%';
+  end;
+
+  assert public.confirm_race_session(champ, season, qualifying, revision, correction, generation_id,
+    scoring, original_rows, jsonb_build_object(driver_a::text, 83000, driver_b::text, 85000),
+    null, null, replacement) = correction;
+  assert (select team_points = jsonb_build_object(team_a::text, 10, team_b::text, 5)
+    from public.standings where season_id = season);
+
+  finalized_again := public.finalize_race_round(champ, season, round_id, array[correction, practice_result], reopened);
+  assert finalized_again > finalized;
+  begin
+    perform public.reopen_race_round(champ, season, round_id, finalized);
+    raise exception 'A stale request unexpectedly reopened a new approval' using errcode = 'XX000';
+  exception when raise_exception then
+    assert sqlerrm like 'Итоги уже обновились%';
+  end;
+  assert (select finalized_at = finalized_again from public.race_rounds where id = round_id);
+
   perform public.delete_season(champ, season);
   assert not exists (select 1 from public.race_rounds where id = round_id);
 end;

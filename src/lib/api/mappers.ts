@@ -294,6 +294,7 @@ export function rowToRaceRound(r: RaceRoundRow): RaceRound {
     id: r.id, name: r.name, track: r.track, country: r.country,
     startsOn: r.starts_on, endsOn: r.ends_on ?? '', cover: r.cover_url ?? '',
     finalizedAt: r.finalized_at ?? null,
+    reopenedAt: r.reopened_at ?? null,
   };
 }
 

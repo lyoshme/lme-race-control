@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { CalendarDays, ChevronRight, Flag, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarDays, ChevronRight, Flag, Lock, LockOpen, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -7,7 +7,7 @@ import { CountryFlag } from '@/components/ui/CountryFlag';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/toast/ToastContext';
-import { finalizeRound, remove } from '@/lib/api/raceProgram';
+import { finalizeRound, remove, reopenRound } from '@/lib/api/raceProgram';
 import type { SeasonScope } from '@/lib/api/raceProgram';
 import { nameOf } from '@/lib/countries';
 import { formatRaceDate } from '@/lib/raceDate';
@@ -39,11 +39,9 @@ interface DeleteTarget {
   message: string;
 }
 
-interface FinalizeTarget {
-  roundId: string;
-  resultIds: string[];
-  pendingSessions: boolean;
-}
+type ResultsChange =
+  | { kind: 'finalize'; roundId: string; resultIds: string[]; pendingSessions: boolean; reopenedAt: string | null }
+  | { kind: 'reopen'; roundId: string; finalizedAt: string };
 
 const finalizationDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' });
 
@@ -81,10 +79,10 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
   const [resultForm, setResultForm] = useState<{ session: RaceSession; result?: Stage } | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
-  const [finalizeTarget, setFinalizeTarget] = useState<FinalizeTarget | null>(null);
-  const [finalizing, setFinalizing] = useState(false);
+  const [resultsChange, setResultsChange] = useState<ResultsChange | null>(null);
+  const [changingResults, setChangingResults] = useState(false);
   const removalInProgress = useRef(false);
-  const finalizationInProgress = useRef(false);
+  const resultsChangeInProgress = useRef(false);
 
   const selected = rounds.find((round) => round.id === roundId);
   const editable = !!(management && selected && !selected.finalizedAt);
@@ -127,22 +125,25 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
     }
   }
 
-  async function handleFinalize(target: FinalizeTarget) {
-    if (!management || finalizationInProgress.current) return;
-    finalizationInProgress.current = true;
-    setFinalizing(true);
+  async function changeResultsStatus(target: ResultsChange) {
+    if (!management || resultsChangeInProgress.current) return;
+    resultsChangeInProgress.current = true;
+    setChangingResults(true);
+    setResultsChange(null);
     try {
-      await finalizeRound(management.scope, target.roundId, target.resultIds);
-      setFinalizeTarget(null);
+      if (target.kind === 'reopen') {
+        await reopenRound(management.scope, target.roundId, target.finalizedAt);
+      } else {
+        await finalizeRound(management.scope, target.roundId, target.resultIds, target.reopenedAt);
+      }
       await management.refresh();
-      toast.success('Итоги этапа подведены');
+      toast.success(target.kind === 'reopen' ? 'Результаты снова доступны для редактирования' : 'Итоги этапа подведены');
     } catch (reason) {
-      setFinalizeTarget(null);
       await management.refresh();
-      toast.error(reason instanceof Error ? reason.message : 'Не удалось подвести итоги этапа.');
+      toast.error(reason instanceof Error ? reason.message : 'Не удалось изменить статус результатов.');
     } finally {
-      finalizationInProgress.current = false;
-      setFinalizing(false);
+      resultsChangeInProgress.current = false;
+      setChangingResults(false);
     }
   }
 
@@ -195,12 +196,21 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
                 message: 'Будут удалены сессии (' + selectedSessions.length + ') и их результаты. Очки откатятся.',
               })}>Удалить этап</Button>
               {selectedResultIds.length > 0 && (
-                <Button size="sm" variant="secondary" icon={<Lock size={14} />} loading={finalizing}
-                  onClick={() => setFinalizeTarget({
-                    roundId: selected.id, resultIds: selectedResultIds, pendingSessions: selectedResultIds.length < selectedSessions.length,
+                <Button size="sm" variant="secondary" icon={<Lock size={14} />} loading={changingResults}
+                  onClick={() => setResultsChange({
+                    kind: 'finalize', roundId: selected.id, resultIds: selectedResultIds, reopenedAt: selected.reopenedAt,
+                    pendingSessions: selectedResultIds.length < selectedSessions.length,
                   })}>Утвердить результаты</Button>
               )}
             </div>}
+            {management && selected.finalizedAt && (
+              <div>
+                <Button size="sm" variant="secondary" icon={<LockOpen size={14} />} loading={changingResults}
+                  onClick={() => {
+                    if (selected.finalizedAt) setResultsChange({ kind: 'reopen', roundId: selected.id, finalizedAt: selected.finalizedAt });
+                  }}>Отменить утверждение</Button>
+              </div>
+            )}
             {selectedSessions.length === 0 && <p className="text-sm text-text-secondary">Сессий пока нет.</p>}
             {selectedSessions.map((session) => {
               const result = resultMap.get(session.id);
@@ -281,11 +291,15 @@ export function RaceProgram({ rounds, sessions, results, drivers, teams, managem
           void handleDelete(deleting);
           setDeleting(null);
         }} onCancel={() => setDeleting(null)} />}
-      {finalizeTarget && !finalizing && <ConfirmDialog open title="Утвердить результаты этапа?"
-        message={'После утверждения протоколы будут доступны только для просмотра.'
-          + (finalizeTarget.pendingSessions ? ' Сессии без протокола останутся в программе без результатов.' : '')}
-        confirmLabel="Утвердить результаты" onConfirm={() => void handleFinalize(finalizeTarget)}
-        onCancel={() => setFinalizeTarget(null)} />}
+      {resultsChange && <ConfirmDialog open
+        title={resultsChange.kind === 'reopen' ? 'Отменить утверждение результатов?' : 'Утвердить результаты этапа?'}
+        message={resultsChange.kind === 'reopen'
+          ? 'Результаты снова станут предварительными. Очки сохранятся, а протоколы можно будет исправить и утвердить заново.'
+          : 'После утверждения протоколы будут доступны только для просмотра.'
+            + (resultsChange.pendingSessions ? ' Сессии без протокола останутся в программе без результатов.' : '')}
+        confirmLabel={resultsChange.kind === 'reopen' ? 'Отменить утверждение' : 'Утвердить результаты'}
+        onConfirm={() => void changeResultsStatus(resultsChange)}
+        onCancel={() => setResultsChange(null)} />}
     </div>
   );
 }
